@@ -25,11 +25,12 @@ model User {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  wallets      Wallet[]
-  transactions Transaction[]
-  sessions     Session[]
-  referrals    Referral[]     @relation("referrer")
-  limits       UserLimit?
+  wallets       Wallet[]
+  transactions  Transaction[]
+  sessions      Session[]
+  referrals     Referral[]     @relation("referrer")
+  limits        UserLimit?
+  ledgerEntries LedgerEntry[]
 }
 
 enum KycStatus {
@@ -48,8 +49,9 @@ model Wallet {
   user      User     @relation(fields: [userId], references: [id])
   network   Network
   address   String   @unique
-  balance   Decimal  @default(0) @db.Decimal(20, 8)
   createdAt DateTime @default(now())
+
+  ledgerEntries LedgerEntry[]
 
   @@unique([userId, network])
   @@index([address])
@@ -58,6 +60,32 @@ model Wallet {
 enum Network {
   TRON_USDT
   TON
+}
+
+// ==================== LEDGER (Source of Truth for balances) ====================
+
+model LedgerEntry {
+  id        String      @id @default(uuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id])
+  walletId  String
+  wallet    Wallet      @relation(fields: [walletId], references: [id])
+  type      LedgerType
+  amount    Decimal     @db.Decimal(20, 8) // always positive
+  balance   Decimal     @db.Decimal(20, 8) // running balance after this entry
+  reference String      @unique            // idempotency key: "deposit:{txHash}", "payment:{id}", "fee:{id}"
+  txHash    String?
+  metadata  Json?
+  createdAt DateTime    @default(now())
+
+  @@index([userId, walletId, createdAt(sort: Desc)])
+  @@index([walletId])
+  @@index([reference])
+}
+
+enum LedgerType {
+  CREDIT
+  DEBIT
 }
 
 // ==================== TRANSACTIONS ====================
@@ -74,16 +102,18 @@ model Transaction {
   fiatCurrency String?  @default("RUB")
   exchangeRate Decimal? @db.Decimal(20, 4)
   fee          Decimal? @db.Decimal(20, 8)
-  txHash       String?
+  txHash       String?  @unique
   recipient    String?
   qrData       Json?
   metadata     Json?
+  confirmations Int     @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([status])
   @@index([txHash])
+  @@index([network, status])
 }
 
 enum TxType {
@@ -102,6 +132,23 @@ enum TxStatus {
   COMPLETED
   FAILED
   CANCELLED
+}
+
+// ==================== DEPOSIT TRACKING ====================
+
+model DepositWatch {
+  id            String   @id @default(uuid())
+  network       Network
+  address       String
+  userId        String
+  walletId      String
+  lastCheckedAt DateTime @default(now())
+  lastBlockNum  BigInt   @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  @@unique([network, address])
+  @@index([network, isActive])
 }
 
 // ==================== LIMITS ====================

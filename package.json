@@ -1,0 +1,22 @@
+{
+  "name": "cryptowallet",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "libs/*",
+    "frontend/*"
+  ],
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "db:migrate": "cd libs/prisma && npx prisma migrate dev",
+    "db:generate": "cd libs/prisma && npx prisma generate",
+    "db:studio": "cd libs/prisma && npx prisma studio"
+  },
+  "devDependencies": {
+    "turbo": "^2.0.0",
+    "typescript": "^5.4.0"
+  }
+}

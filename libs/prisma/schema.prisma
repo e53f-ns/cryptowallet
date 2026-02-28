@@ -1,0 +1,166 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USERS ====================
+
+model User {
+  id           String    @id @default(uuid())
+  telegramId   String?   @unique
+  email        String?   @unique
+  pinHash      String?
+  pinSalt      String?
+  pinAttempts  Int       @default(0)
+  pinLockedAt  DateTime?
+  kycStatus    KycStatus @default(NONE)
+  kycLevel     Int       @default(0)
+  referralCode String    @unique @default(cuid())
+  referredBy   String?
+  isBlocked    Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  wallets      Wallet[]
+  transactions Transaction[]
+  sessions     Session[]
+  referrals    Referral[]     @relation("referrer")
+  limits       UserLimit?
+}
+
+enum KycStatus {
+  NONE
+  PENDING
+  BASIC
+  FULL
+  REJECTED
+}
+
+// ==================== WALLETS ====================
+
+model Wallet {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  network   Network
+  address   String   @unique
+  balance   Decimal  @default(0) @db.Decimal(20, 8)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, network])
+  @@index([address])
+}
+
+enum Network {
+  TRON_USDT
+  TON
+}
+
+// ==================== TRANSACTIONS ====================
+
+model Transaction {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  type         TxType
+  status       TxStatus @default(PENDING)
+  network      Network
+  amount       Decimal  @db.Decimal(20, 8)
+  fiatAmount   Decimal? @db.Decimal(20, 2)
+  fiatCurrency String?  @default("RUB")
+  exchangeRate Decimal? @db.Decimal(20, 4)
+  fee          Decimal? @db.Decimal(20, 8)
+  txHash       String?
+  recipient    String?
+  qrData       Json?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status])
+  @@index([txHash])
+}
+
+enum TxType {
+  DEPOSIT
+  PAYMENT_QR
+  WITHDRAWAL_CARD
+  WITHDRAWAL_SBP
+  REFERRAL_BONUS
+}
+
+enum TxStatus {
+  PENDING
+  PROCESSING
+  RATE_LOCKED
+  CONFIRMED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+// ==================== LIMITS ====================
+
+model UserLimit {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id])
+  dailyUsed    Decimal  @default(0) @db.Decimal(20, 2)
+  monthlyUsed  Decimal  @default(0) @db.Decimal(20, 2)
+  dailyReset   DateTime @default(now())
+  monthlyReset DateTime @default(now())
+}
+
+// ==================== SESSIONS ====================
+
+model Session {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  token      String   @unique
+  deviceInfo Json?
+  ip         String?
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+}
+
+// ==================== REFERRALS ====================
+
+model Referral {
+  id         String         @id @default(uuid())
+  referrerId String
+  referrer   User           @relation("referrer", fields: [referrerId], references: [id])
+  refereeId  String         @unique
+  status     ReferralStatus @default(PENDING)
+  bonusPaid  Decimal        @default(0) @db.Decimal(20, 8)
+  createdAt  DateTime       @default(now())
+
+  @@index([referrerId])
+}
+
+enum ReferralStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+}
+
+// ==================== EXCHANGE RATES ====================
+
+model ExchangeRate {
+  id        String   @id @default(uuid())
+  pair      String
+  rate      Decimal  @db.Decimal(20, 4)
+  source    String
+  updatedAt DateTime @default(now())
+
+  @@unique([pair, source])
+  @@index([pair])
+}

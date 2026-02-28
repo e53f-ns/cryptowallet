@@ -1,0 +1,55 @@
+import {
+  Controller,
+  Post,
+  Body,
+  UseGuards,
+  Request,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { AuthService } from './auth.service';
+import { PinService } from './pin.service';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { TelegramAuthDto, SetupPinDto, VerifyPinDto } from './auth.dto';
+
+@ApiTags('Auth')
+@Controller('auth')
+export class AuthController {
+  constructor(
+    private readonly authService: AuthService,
+    private readonly pinService: PinService,
+  ) {}
+
+  @Post('telegram')
+  @ApiOperation({ summary: 'Авторизация через Telegram' })
+  @HttpCode(HttpStatus.OK)
+  async telegramAuth(@Body() dto: TelegramAuthDto) {
+    return this.authService.authenticateTelegram(dto.initData);
+  }
+
+  @Post('pin/setup')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Установка PIN-кода' })
+  @HttpCode(HttpStatus.OK)
+  async setupPin(@Request() req: any, @Body() dto: SetupPinDto) {
+    return this.pinService.setupPin(req.user.id, dto.pin);
+  }
+
+  @Post('pin/verify')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Проверка PIN-кода' })
+  @HttpCode(HttpStatus.OK)
+  async verifyPin(@Request() req: any, @Body() dto: VerifyPinDto) {
+    return this.pinService.verifyPin(req.user.id, dto.pin);
+  }
+
+  @Post('refresh')
+  @ApiOperation({ summary: 'Обновление токена' })
+  @HttpCode(HttpStatus.OK)
+  async refreshToken(@Body('refreshToken') refreshToken: string) {
+    return this.authService.refreshToken(refreshToken);
+  }
+}

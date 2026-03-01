@@ -6,8 +6,10 @@ import { KycModule } from './kyc/kyc.module';
 import { WithdrawalModule } from './withdrawal/withdrawal.module';
 import { ReferralModule } from './referral/referral.module';
 import { VaultModule } from './vault/vault.module';
+import { SettlementModule } from './settlement/settlement.module';
+import { AdminModule } from './admin/admin.module';
 
 @Module({
-  imports: [VaultModule, AuthModule, WalletModule, PaymentModule, KycModule, WithdrawalModule, ReferralModule],
+  imports: [VaultModule, AuthModule, WalletModule, PaymentModule, KycModule, WithdrawalModule, ReferralModule, SettlementModule, AdminModule],
 })
 export class AppModule {}

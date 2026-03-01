@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 
 type KycStep = 'loading' | 'none' | 'pending' | 'verified' | 'rejected' | 'sdk';
+type LevelPopup = 'none' | 'basic' | 'full' | null;
 
 interface KycStatus {
   status: string;
@@ -22,6 +23,7 @@ export default function Kyc() {
   const [step, setStep] = useState<KycStep>('loading');
   const [status, setStatus] = useState<KycStatus | null>(null);
   const [error, setError] = useState('');
+  const [popup, setPopup] = useState<LevelPopup>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -113,27 +115,105 @@ export default function Kyc() {
           </div>
 
           <div className="kyc-levels">
-            <div className="kyc-level current">
+            <div className="kyc-level current" onClick={() => setPopup('none')}>
               <div className="level-badge">📵</div>
               <div className="level-name">Без KYC</div>
               <div className="level-limit">до {fmt(1000)} ₽/транзакция</div>
               <div className="level-limit">до {fmt(5000)} ₽/день</div>
+              <div className="level-tap-hint">Нажмите →</div>
             </div>
             <div className="kyc-arrow">→</div>
-            <div className="kyc-level target">
+            <div className="kyc-level target" onClick={() => setPopup('basic')}>
               <div className="level-badge">✅</div>
               <div className="level-name">Basic KYC</div>
               <div className="level-limit">до {fmt(50000)} ₽/транзакция</div>
               <div className="level-limit">до {fmt(150000)} ₽/день</div>
+              <div className="level-tap-hint">Нажмите →</div>
             </div>
             <div className="kyc-arrow">→</div>
-            <div className="kyc-level">
+            <div className="kyc-level" onClick={() => setPopup('full')}>
               <div className="level-badge">⭐</div>
               <div className="level-name">Full KYC</div>
               <div className="level-limit">до {fmt(300000)} ₽/транзакция</div>
               <div className="level-limit">до {fmt(1000000)} ₽/день</div>
+              <div className="level-tap-hint">Нажмите →</div>
             </div>
           </div>
+
+          {/* Level Detail Popup */}
+          {popup && (
+            <div className="kyc-popup-overlay" onClick={() => setPopup(null)}>
+              <div className="kyc-popup" onClick={(e) => e.stopPropagation()}>
+                {popup === 'none' && (
+                  <>
+                    <div className="kyc-popup-icon">📵</div>
+                    <h3>Без верификации</h3>
+                    <p className="kyc-popup-desc">Доступен сразу после регистрации. Ограниченные лимиты.</p>
+                    <div className="kyc-popup-limits">
+                      <div className="limit-row"><span className="limit-label">Транзакция</span><span className="limit-value">до {fmt(1000)} ₽</span></div>
+                      <div className="limit-row"><span className="limit-label">В день</span><span className="limit-value">до {fmt(5000)} ₽</span></div>
+                      <div className="limit-row"><span className="limit-label">В месяц</span><span className="limit-value">до {fmt(15000)} ₽</span></div>
+                      <div className="limit-row"><span className="limit-label">Платежей/день</span><span className="limit-value">до 3</span></div>
+                    </div>
+                    <div className="kyc-popup-reqs">
+                      <h4>Что нужно:</h4>
+                      <ul>
+                        <li>📱 Telegram-аккаунт</li>
+                        <li>🔐 Установленный PIN-код</li>
+                      </ul>
+                    </div>
+                  </>
+                )}
+                {popup === 'basic' && (
+                  <>
+                    <div className="kyc-popup-icon">✅</div>
+                    <h3>Basic KYC</h3>
+                    <p className="kyc-popup-desc">Базовая верификация. Подходит для большинства пользователей.</p>
+                    <div className="kyc-popup-limits">
+                      <div className="limit-row"><span className="limit-label">Транзакция</span><span className="limit-value">до {fmt(50000)} ₽</span></div>
+                      <div className="limit-row"><span className="limit-label">В день</span><span className="limit-value">до {fmt(150000)} ₽</span></div>
+                      <div className="limit-row"><span className="limit-label">В месяц</span><span className="limit-value">до {fmt(500000)} ₽</span></div>
+                      <div className="limit-row"><span className="limit-label">Платежей/день</span><span className="limit-value">до 10</span></div>
+                      <div className="limit-row"><span className="limit-label">Вывод</span><span className="limit-value">✅ На карту и СБП</span></div>
+                    </div>
+                    <div className="kyc-popup-reqs">
+                      <h4>Что нужно:</h4>
+                      <ul>
+                        <li>📄 Паспорт РФ или водительское</li>
+                        <li>🤳 Селфи с документом</li>
+                        <li>⏱ ~2 минуты на проверку</li>
+                      </ul>
+                    </div>
+                  </>
+                )}
+                {popup === 'full' && (
+                  <>
+                    <div className="kyc-popup-icon">⭐</div>
+                    <h3>Full KYC</h3>
+                    <p className="kyc-popup-desc">Полная верификация для максимальных лимитов.</p>
+                    <div className="kyc-popup-limits">
+                      <div className="limit-row"><span className="limit-label">Транзакция</span><span className="limit-value">до {fmt(300000)} ₽</span></div>
+                      <div className="limit-row"><span className="limit-label">В день</span><span className="limit-value">до {fmt(1000000)} ₽</span></div>
+                      <div className="limit-row"><span className="limit-label">В месяц</span><span className="limit-value">до {fmt(3000000)} ₽</span></div>
+                      <div className="limit-row"><span className="limit-label">Платежей/день</span><span className="limit-value">Без ограничений</span></div>
+                      <div className="limit-row"><span className="limit-label">Вывод</span><span className="limit-value">✅ Все методы</span></div>
+                    </div>
+                    <div className="kyc-popup-reqs">
+                      <h4>Что нужно:</h4>
+                      <ul>
+                        <li>📄 Паспорт РФ (разворот)</li>
+                        <li>🤳 Селфи с документом</li>
+                        <li>📍 Подтверждение адреса (квитанция ЖКУ / выписка)</li>
+                        <li>🎥 Видео-верификация (liveness check)</li>
+                        <li>⏱ ~5-15 минут на проверку</li>
+                      </ul>
+                    </div>
+                  </>
+                )}
+                <button className="kyc-popup-close" onClick={() => setPopup(null)}>Закрыть</button>
+              </div>
+            </div>
+          )}
 
           <div className="kyc-requirements">
             <h3>Что нужно:</h3>

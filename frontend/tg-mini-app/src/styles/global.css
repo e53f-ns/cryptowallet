@@ -943,3 +943,60 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* Selection */
 ::selection { background: rgba(99,102,241,0.3); }
+
+/* ========== WITHDRAW ========== */
+.method-card {
+  display: flex; align-items: center; gap: 14px;
+  width: 100%; padding: 16px; margin-bottom: 10px;
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); cursor: pointer;
+  transition: all 0.2s; text-align: left;
+  color: var(--text); font-size: 14px;
+}
+.method-card:active { transform: scale(0.98); background: var(--bg3); }
+.method-card.active { border-color: var(--accent); }
+.method-icon { font-size: 28px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; background: var(--glass); border-radius: 14px; }
+.method-info { flex: 1; }
+.method-label { font-weight: 600; margin-bottom: 2px; }
+.method-meta { font-size: 12px; color: var(--text2); }
+.method-arrow { font-size: 18px; color: var(--text3); }
+
+.amount-input-wrap {
+  display: flex; align-items: center; justify-content: center;
+  gap: 8px; padding: 24px 0; margin-bottom: 8px;
+}
+.amount-input {
+  background: none; border: none; outline: none;
+  color: var(--text); font-size: 48px; font-weight: 800;
+  width: 200px; text-align: right;
+  letter-spacing: -2px;
+  font-family: inherit;
+  -moz-appearance: textfield;
+}
+.amount-input::placeholder { color: var(--text3); }
+.amount-input::-webkit-outer-spin-button,
+.amount-input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.amount-currency { font-size: 32px; color: var(--text2); font-weight: 300; }
+.amount-hint { text-align: center; font-size: 12px; color: var(--text2); margin-bottom: 20px; }
+
+.amount-presets {
+  display: flex; gap: 8px; justify-content: center;
+  flex-wrap: wrap; margin-bottom: 24px;
+}
+.preset-btn {
+  padding: 8px 14px; background: var(--bg2);
+  border: 1px solid var(--border); border-radius: 20px;
+  color: var(--text); font-size: 13px; font-weight: 600;
+  cursor: pointer; transition: all 0.15s;
+}
+.preset-btn:active { background: var(--accent); color: white; transform: scale(0.95); }
+
+.field-wrap { margin-bottom: 16px; }
+.field-wrap label { display: block; font-size: 12px; color: var(--text2); margin-bottom: 6px; font-weight: 600; }
+.field-input {
+  width: 100%; padding: 14px; background: var(--bg2);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  color: var(--text); font-size: 16px; outline: none;
+  font-family: inherit;
+}
+.field-input:focus { border-color: var(--accent); }

@@ -29,12 +29,13 @@ model User {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  wallets       Wallet[]
-  transactions  Transaction[]
-  sessions      Session[]
-  referrals     Referral[]     @relation("referrer")
-  limits        UserLimit?
-  ledgerEntries LedgerEntry[]
+  wallets            Wallet[]
+  transactions       Transaction[]
+  sessions           Session[]
+  referrals          Referral[]          @relation("referrer")
+  limits             UserLimit?
+  ledgerEntries      LedgerEntry[]
+  withdrawalMethods  WithdrawalMethod[]
 }
 
 enum KycStatus {
@@ -126,6 +127,7 @@ model Transaction {
 enum TxType {
   DEPOSIT
   PAYMENT_QR
+  WITHDRAWAL
   WITHDRAWAL_CARD
   WITHDRAWAL_SBP
   REFERRAL_BONUS
@@ -135,6 +137,7 @@ enum TxStatus {
   PENDING
   PROCESSING
   RATE_LOCKED
+  DEBIT_RESERVED
   CONFIRMED
   COMPLETED
   FAILED
@@ -204,6 +207,22 @@ enum ReferralStatus {
   PENDING
   ACTIVE
   EXPIRED
+}
+
+// ==================== WITHDRAWAL METHODS ====================
+
+model WithdrawalMethod {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  type      String   // CARD, SBP
+  details   String   // card number or phone
+  bankName  String?
+  lastUsed  DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@unique([userId, type, details])
+  @@index([userId])
 }
 
 // ==================== EXCHANGE RATES ====================

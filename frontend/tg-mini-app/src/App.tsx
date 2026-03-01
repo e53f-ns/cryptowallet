@@ -2,6 +2,7 @@ import { Routes, Route } from 'react-router-dom';
 import Dashboard from './pages/Dashboard';
 import Deposit from './pages/Deposit';
 import History from './pages/History';
+import Pay from './pages/Pay';
 import Layout from './components/Layout';
 
 export default function App() {
@@ -11,6 +12,7 @@ export default function App() {
         <Route path="/" element={<Dashboard />} />
         <Route path="/deposit/:network" element={<Deposit />} />
         <Route path="/history" element={<History />} />
+        <Route path="/pay" element={<Pay />} />
       </Routes>
     </Layout>
   );

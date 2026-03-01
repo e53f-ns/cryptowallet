@@ -10,6 +10,7 @@ export default function Layout({ children }: Props) {
 
   const tabs = [
     { path: '/', icon: '🏠', label: 'Баланс' },
+    { path: '/pay', icon: '📷', label: 'Оплатить' },
     { path: '/deposit/TRON_USDT', icon: '📥', label: 'Пополнить' },
     { path: '/history', icon: '📜', label: 'История' },
   ];

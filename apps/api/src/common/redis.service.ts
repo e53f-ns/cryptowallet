@@ -38,4 +38,22 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async expire(key: string, seconds: number): Promise<void> {
     await this.client.expire(key, seconds);
   }
+
+  async setnx(key: string, value: string, ttlSeconds?: number): Promise<boolean> {
+    if (ttlSeconds) {
+      const result = await this.client.set(key, value, 'EX', ttlSeconds, 'NX');
+      return result === 'OK';
+    }
+    const result = await this.client.setnx(key, value);
+    return result === 1;
+  }
+
+  async lpush(key: string, value: string): Promise<void> {
+    await this.client.lpush(key, value);
+  }
+
+  async incrbyfloat(key: string, value: number): Promise<number> {
+    const result = await this.client.incrbyfloat(key, value);
+    return parseFloat(result);
+  }
 }

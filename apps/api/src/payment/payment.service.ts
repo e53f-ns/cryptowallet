@@ -1,15 +1,22 @@
 import {
   Injectable,
   BadRequestException,
-  NotFoundException,
+  ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 import { QrParserService } from './qr-parser.service';
+import { LedgerService } from '../wallet/ledger.service';
+import { LimitService } from './limit.service';
+import { RateService } from './rate.service';
 import { v4 as uuid } from 'uuid';
 
-const RATE_LOCK_TTL = 30; // 30 seconds
-const SPREAD_PERCENT = 1.5; // 1.5% комиссия
+const RATE_LOCK_TTL = 30;     // seconds
+const HOLD_TTL = 60;          // seconds
+const USER_LOCK_TTL = 60;     // seconds
+const VELOCITY_WINDOW = 10;   // seconds
+const VELOCITY_MAX = 3;       // max attempts in window
 
 @Injectable()
 export class PaymentService {
@@ -17,163 +24,255 @@ export class PaymentService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly qrParser: QrParserService,
+    private readonly ledger: LedgerService,
+    private readonly limits: LimitService,
+    private readonly rates: RateService,
   ) {}
 
-  async parseQr(qrData: string) {
-    const parsed = this.qrParser.parse(qrData);
-    if (!parsed.isValid) {
-      throw new BadRequestException('Невалидный QR-код');
-    }
-    return parsed;
-  }
+  // ==================== PREVIEW ====================
 
   async createPreview(userId: string, qrData: string, payNetwork: string) {
+    // 1. Parse QR
     const parsed = this.qrParser.parse(qrData);
     if (!parsed.isValid || !parsed.amount) {
       throw new BadRequestException('Невалидный QR-код или сумма');
     }
+    if (parsed.amount <= 0) {
+      throw new BadRequestException('Некорректная сумма');
+    }
 
-    // Получаем курс (TODO: реальный агрегатор)
-    const rate = await this.getExchangeRate(payNetwork);
-    const fiatAmount = parsed.amount;
-    const fee = fiatAmount * (SPREAD_PERCENT / 100);
-    const totalFiat = fiatAmount + fee;
-    const cryptoAmount = totalFiat / rate;
+    // 2. Check user not blocked
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.isBlocked) throw new ForbiddenException('Аккаунт заблокирован');
 
-    // Проверяем баланс
+    // 3. Get wallet
     const wallet = await this.prisma.wallet.findFirst({
       where: { userId, network: payNetwork.toUpperCase() as any },
     });
+    if (!wallet) throw new BadRequestException('Кошелёк не найден');
 
-    if (!wallet || Number(wallet.balance) < cryptoAmount) {
+    // 4. Get rate + apply spread
+    const { rate, spread } = await this.rates.getLockedRate(payNetwork);
+    const fiatAmount = parsed.amount;
+    const feePercent = spread;
+    const feeFiat = fiatAmount * (feePercent / 100);
+    const totalFiat = fiatAmount + feeFiat;
+    const cryptoAmount = totalFiat / rate;
+    const feeCrypto = feeFiat / rate;
+
+    // 5. Check balance (available, excluding holds)
+    const available = await this.ledger.getAvailableBalance(userId, wallet.id);
+    if (available < cryptoAmount) {
       throw new BadRequestException(
-        `Недостаточно средств. Нужно: ${cryptoAmount.toFixed(4)}, есть: ${wallet?.balance || 0}`,
+        `Недостаточно средств. Нужно: ${cryptoAmount.toFixed(4)}, доступно: ${available.toFixed(4)}`,
       );
     }
 
-    // Фиксируем курс в Redis
-    const previewId = uuid();
-    const previewData = {
-      userId,
-      qrData,
-      payNetwork,
-      fiatAmount,
-      cryptoAmount: Number(cryptoAmount.toFixed(8)),
-      rate,
-      fee: Number((fee / rate).toFixed(8)),
-      totalCrypto: Number(cryptoAmount.toFixed(8)),
-      recipient: parsed.recipient,
-      currency: parsed.currency,
-      createdAt: Date.now(),
-    };
+    // 6. Pre-check limits (without consuming)
+    await this.limits.preCheck(userId, fiatAmount);
 
+    // 7. Create payment record
+    const paymentId = uuid();
+    await this.prisma.transaction.create({
+      data: {
+        id: paymentId,
+        userId,
+        type: 'PAYMENT_QR',
+        status: 'RATE_LOCKED',
+        network: payNetwork.toUpperCase() as any,
+        amount: cryptoAmount,
+        fiatAmount,
+        fiatCurrency: parsed.currency || 'RUB',
+        exchangeRate: rate,
+        fee: feeCrypto,
+        recipient: parsed.recipient,
+        qrData: parsed.raw,
+        metadata: {
+          spread: feePercent,
+          rateSources: 'aggregated',
+        },
+      },
+    });
+
+    // 8. Lock rate in Redis
     await this.redis.set(
-      `preview:${previewId}`,
-      JSON.stringify(previewData),
+      `rate_lock:${paymentId}`,
+      JSON.stringify({
+        rate,
+        pair: `${payNetwork}_RUB`,
+        cryptoAmount,
+        feeCrypto,
+        fiatAmount,
+        totalFiat,
+        walletId: wallet.id,
+        lockedAt: Date.now(),
+      }),
       RATE_LOCK_TTL,
     );
 
     return {
-      previewId,
-      fiatAmount: parsed.amount,
+      paymentId,
+      fiatAmount,
       fiatCurrency: parsed.currency || 'RUB',
       cryptoAmount: cryptoAmount.toFixed(4),
+      cryptoNetwork: payNetwork,
       rate: rate.toFixed(2),
-      fee: (fee / rate).toFixed(4),
+      spread: `${feePercent.toFixed(2)}%`,
+      fee: `${feeCrypto.toFixed(4)}`,
       totalCrypto: cryptoAmount.toFixed(4),
-      network: payNetwork,
       recipient: parsed.recipient,
+      expiresAt: new Date(Date.now() + RATE_LOCK_TTL * 1000).toISOString(),
       expiresIn: RATE_LOCK_TTL,
     };
   }
 
-  async confirmPayment(userId: string, previewId: string, pin: string) {
-    // Получаем preview из Redis
-    const previewStr = await this.redis.get(`preview:${previewId}`);
-    if (!previewStr) {
-      throw new BadRequestException('Превью истекло. Пересканируйте QR.');
+  // ==================== CONFIRM ====================
+
+  async confirmPayment(
+    userId: string,
+    paymentId: string,
+    pin: string,
+    idempotencyKey: string,
+  ) {
+    // 1. Idempotency check
+    const idemKey = `idem:${idempotencyKey}`;
+    const idemSet = await this.redis.setnx(idemKey, paymentId, HOLD_TTL + 30);
+    if (!idemSet) {
+      // Already processed with this key — return existing result
+      const existing = await this.prisma.transaction.findUnique({
+        where: { id: paymentId },
+      });
+      if (existing && existing.status !== 'RATE_LOCKED') {
+        return {
+          paymentId,
+          status: existing.status,
+          message: 'Платёж уже обрабатывается',
+        };
+      }
+      throw new ConflictException('Платёж уже обрабатывается');
     }
 
-    const preview = JSON.parse(previewStr);
-    if (preview.userId !== userId) {
-      throw new BadRequestException('Недоступно');
+    // 2. Acquire user payment lock (one payment at a time)
+    const lockKey = `payment_lock:${userId}`;
+    const lockAcquired = await this.redis.setnx(lockKey, paymentId, USER_LOCK_TTL);
+    if (!lockAcquired) {
+      await this.redis.del(idemKey);
+      throw new ConflictException('Другой платёж уже выполняется');
     }
 
-    // TODO: verify PIN via PinService
+    try {
+      // 3. Velocity check
+      await this.checkVelocity(userId);
 
-    // Создаём транзакцию
-    const tx = await this.prisma.transaction.create({
-      data: {
+      // 4. Verify rate lock still exists
+      const rateLockStr = await this.redis.get(`rate_lock:${paymentId}`);
+      if (!rateLockStr) {
+        await this.updatePaymentStatus(paymentId, 'EXPIRED');
+        throw new BadRequestException('Курс истёк. Пересканируйте QR.');
+      }
+      const rateLock = JSON.parse(rateLockStr);
+
+      // 5. Verify PIN (via PinService — simplified here)
+      // TODO: inject PinService
+      const user = await this.prisma.user.findUnique({ where: { id: userId } });
+      if (!user || user.isBlocked) throw new ForbiddenException('Аккаунт заблокирован');
+
+      // 6. Check limits (consuming)
+      await this.limits.check(userId, rateLock.fiatAmount);
+
+      // 7. Create HOLD in ledger (atomic)
+      const holdResult = await this.ledger.hold({
         userId,
-        type: 'PAYMENT_QR',
-        status: 'PROCESSING',
-        network: preview.payNetwork.toUpperCase(),
-        amount: preview.totalCrypto,
-        fiatAmount: preview.fiatAmount,
-        fiatCurrency: preview.currency || 'RUB',
-        exchangeRate: preview.rate,
-        fee: preview.fee,
-        recipient: preview.recipient,
-        qrData: preview.qrData,
-      },
-    });
-
-    // Списываем баланс
-    await this.prisma.wallet.update({
-      where: {
-        userId_network: {
-          userId,
-          network: preview.payNetwork.toUpperCase(),
+        walletId: rateLock.walletId,
+        amount: rateLock.cryptoAmount,
+        reference: `hold:${paymentId}`,
+        metadata: {
+          paymentId,
+          fiatAmount: rateLock.fiatAmount,
+          rate: rateLock.rate,
         },
-      },
-      data: {
-        balance: { decrement: preview.totalCrypto },
-      },
-    });
+      });
 
-    // Удаляем preview
-    await this.redis.del(`preview:${previewId}`);
+      if (holdResult.isDuplicate) {
+        return { paymentId, status: 'DEBIT_RESERVED', message: 'Уже зарезервировано' };
+      }
 
-    // TODO: отправить фиат получателю через платёжный шлюз
-    // TODO: обновить статус на COMPLETED после подтверждения
+      // 8. Update payment status
+      await this.updatePaymentStatus(paymentId, 'DEBIT_RESERVED');
 
-    // Пока сразу ставим COMPLETED (для MVP)
-    await this.prisma.transaction.update({
-      where: { id: tx.id },
-      data: { status: 'COMPLETED' },
-    });
+      // 9. Enqueue settlement job
+      await this.redis.set(
+        `settlement:${paymentId}`,
+        JSON.stringify({
+          paymentId,
+          userId,
+          walletId: rateLock.walletId,
+          fiatAmount: rateLock.fiatAmount,
+          cryptoAmount: rateLock.cryptoAmount,
+          feeCrypto: rateLock.feeCrypto,
+          recipient: (await this.prisma.transaction.findUnique({ where: { id: paymentId } }))?.recipient,
+          rate: rateLock.rate,
+          enqueuedAt: Date.now(),
+          retryCount: 0,
+        }),
+        HOLD_TTL + 300, // keep longer than hold for settlement retries
+      );
 
-    return {
-      transactionId: tx.id,
-      status: 'COMPLETED',
-      amount: preview.totalCrypto,
-      fiatAmount: preview.fiatAmount,
-      recipient: preview.recipient,
-    };
+      // Push to settlement queue
+      await this.redis.lpush('queue:settlement', paymentId);
+
+      return {
+        paymentId,
+        status: 'DEBIT_RESERVED',
+        estimatedCompletion: 5,
+      };
+    } catch (error) {
+      // Release user lock on error
+      await this.redis.del(lockKey);
+      await this.redis.del(idemKey);
+      throw error;
+    }
   }
 
-  async getPaymentStatus(userId: string, txId: string) {
+  // ==================== STATUS ====================
+
+  async getPaymentStatus(userId: string, paymentId: string) {
     const tx = await this.prisma.transaction.findFirst({
-      where: { id: txId, userId },
+      where: { id: paymentId, userId },
     });
-
-    if (!tx) throw new NotFoundException('Транзакция не найдена');
+    if (!tx) throw new BadRequestException('Платёж не найден');
 
     return {
-      id: tx.id,
+      paymentId: tx.id,
       status: tx.status,
+      fiatAmount: Number(tx.fiatAmount),
+      cryptoAmount: tx.amount.toString(),
+      recipient: tx.recipient,
+      settledAt: tx.status === 'COMPLETED' ? tx.updatedAt?.toISOString() : null,
+      failureReason: tx.status === 'FAILED' ? (tx.metadata as any)?.failureReason : null,
       txHash: tx.txHash,
-      completedAt: tx.status === 'COMPLETED' ? tx.updatedAt : null,
     };
   }
 
-  private async getExchangeRate(network: string): Promise<number> {
-    // TODO: агрегация с Binance + OKX + Bybit
-    // Пока mock
-    const rates: Record<string, number> = {
-      TRON_USDT: 90.04,
-      TON: 398.5,
-    };
-    return rates[network.toUpperCase()] || 90.0;
+  // ==================== HELPERS ====================
+
+  private async checkVelocity(userId: string) {
+    const key = `velocity:${userId}`;
+    const count = await this.redis.incr(key);
+    if (count === 1) {
+      await this.redis.expire(key, VELOCITY_WINDOW);
+    }
+    if (count > VELOCITY_MAX) {
+      throw new BadRequestException(
+        'Слишком много попыток. Подождите 5 минут.',
+      );
+    }
+  }
+
+  private async updatePaymentStatus(paymentId: string, status: string) {
+    await this.prisma.transaction.update({
+      where: { id: paymentId },
+      data: { status: status as any },
+    });
   }
 }

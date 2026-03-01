@@ -62,7 +62,7 @@ export default function Dashboard() {
           <span className="action-icon">📥</span>
           <span>Пополнить</span>
         </button>
-        <button className="action-btn disabled">
+        <button className="action-btn" onClick={() => navigate('/pay')}>
           <span className="action-icon">📷</span>
           <span>Оплатить</span>
         </button>

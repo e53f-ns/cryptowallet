@@ -162,6 +162,210 @@ export class LedgerService {
   }
 
   /**
+   * HOLD (reserve funds for payment) — idempotent by reference
+   */
+  async hold(params: {
+    userId: string;
+    walletId: string;
+    amount: number;
+    reference: string;
+    metadata?: any;
+  }): Promise<{ balance: number; availableBalance: number; isDuplicate: boolean }> {
+    const { userId, walletId, amount, reference, metadata } = params;
+
+    if (amount <= 0) throw new BadRequestException('Amount must be positive');
+
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const lastEntry = await tx.ledgerEntry.findFirst({
+          where: { userId, walletId },
+          orderBy: { createdAt: 'desc' },
+          select: { balance: true },
+        });
+
+        const currentBalance = lastEntry ? Number(lastEntry.balance) : 0;
+
+        // Check available balance (excluding existing holds)
+        const activeHolds = await tx.ledgerEntry.aggregate({
+          where: {
+            userId,
+            walletId,
+            type: 'DEBIT',
+            metadata: { path: ['subtype'], equals: 'HOLD' },
+          },
+          _sum: { amount: true },
+        });
+        const activeReleases = await tx.ledgerEntry.aggregate({
+          where: {
+            userId,
+            walletId,
+            type: 'CREDIT',
+            metadata: { path: ['subtype'], equals: 'RELEASE' },
+          },
+          _sum: { amount: true },
+        });
+
+        const holdTotal = Number(activeHolds._sum.amount || 0) - Number(activeReleases._sum.amount || 0);
+        const available = currentBalance - holdTotal;
+
+        if (available < amount) {
+          throw new BadRequestException(
+            `Insufficient available balance. Available: ${available.toFixed(4)}, need: ${amount}`,
+          );
+        }
+
+        const newBalance = currentBalance - amount;
+
+        await tx.ledgerEntry.create({
+          data: {
+            userId,
+            walletId,
+            type: 'DEBIT',
+            amount: new Prisma.Decimal(amount),
+            balance: new Prisma.Decimal(newBalance),
+            reference,
+            metadata: { subtype: 'HOLD', ...(metadata || {}) },
+          },
+        });
+
+        return { balance: newBalance, availableBalance: available - amount };
+      });
+
+      await this.invalidateBalanceCache(userId, walletId);
+      return { ...result, isDuplicate: false };
+    } catch (error: any) {
+      if (error.code === 'P2002' && error.meta?.target?.includes('reference')) {
+        const balance = await this.getBalance(userId, walletId);
+        const available = await this.getAvailableBalance(userId, walletId);
+        return { balance, availableBalance: available, isDuplicate: true };
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * RELEASE (undo a hold — on timeout/failure)
+   */
+  async release(params: {
+    userId: string;
+    walletId: string;
+    amount: number;
+    reference: string;
+    holdReference: string;
+    metadata?: any;
+  }): Promise<{ balance: number; isDuplicate: boolean }> {
+    const { userId, walletId, amount, reference, metadata } = params;
+
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const lastEntry = await tx.ledgerEntry.findFirst({
+          where: { userId, walletId },
+          orderBy: { createdAt: 'desc' },
+          select: { balance: true },
+        });
+
+        const currentBalance = lastEntry ? Number(lastEntry.balance) : 0;
+        const newBalance = currentBalance + amount;
+
+        await tx.ledgerEntry.create({
+          data: {
+            userId,
+            walletId,
+            type: 'CREDIT',
+            amount: new Prisma.Decimal(amount),
+            balance: new Prisma.Decimal(newBalance),
+            reference,
+            metadata: { subtype: 'RELEASE', ...(metadata || {}) },
+          },
+        });
+
+        return { balance: newBalance };
+      });
+
+      await this.invalidateBalanceCache(userId, walletId);
+      return { ...result, isDuplicate: false };
+    } catch (error: any) {
+      if (error.code === 'P2002' && error.meta?.target?.includes('reference')) {
+        const balance = await this.getBalance(userId, walletId);
+        return { balance, isDuplicate: true };
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * SETTLE (finalize a hold — convert HOLD to permanent DEBIT)
+   */
+  async settle(params: {
+    userId: string;
+    walletId: string;
+    amount: number;
+    feeAmount: number;
+    reference: string;
+    feeReference: string;
+    holdReference: string;
+    metadata?: any;
+  }): Promise<{ balance: number; isDuplicate: boolean }> {
+    // Settlement doesn't change balance (HOLD already deducted)
+    // We just record the SETTLE + FEE entries for audit trail
+    const { userId, walletId, amount, feeAmount, reference, feeReference, metadata } = params;
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const lastEntry = await tx.ledgerEntry.findFirst({
+          where: { userId, walletId },
+          orderBy: { createdAt: 'desc' },
+          select: { balance: true },
+        });
+        const currentBalance = lastEntry ? Number(lastEntry.balance) : 0;
+
+        // Settle entry (audit — balance unchanged since hold already deducted)
+        await tx.ledgerEntry.create({
+          data: {
+            userId, walletId,
+            type: 'DEBIT',
+            amount: new Prisma.Decimal(0), // no additional deduction
+            balance: new Prisma.Decimal(currentBalance),
+            reference,
+            metadata: { subtype: 'SETTLE', originalAmount: amount, ...(metadata || {}) },
+          },
+        });
+
+        // Fee entry (audit)
+        if (feeAmount > 0) {
+          await tx.ledgerEntry.create({
+            data: {
+              userId, walletId,
+              type: 'DEBIT',
+              amount: new Prisma.Decimal(0),
+              balance: new Prisma.Decimal(currentBalance),
+              reference: feeReference,
+              metadata: { subtype: 'FEE', feeAmount, ...(metadata || {}) },
+            },
+          });
+        }
+      });
+
+      return { balance: await this.getBalance(userId, walletId), isDuplicate: false };
+    } catch (error: any) {
+      if (error.code === 'P2002') {
+        return { balance: await this.getBalance(userId, walletId), isDuplicate: true };
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Get available balance (total balance minus active holds)
+   */
+  async getAvailableBalance(userId: string, walletId: string): Promise<number> {
+    const balance = await this.getBalance(userId, walletId);
+    // Active holds are already deducted from running balance
+    // But releases restore them — so available = current running balance
+    return balance;
+  }
+
+  /**
    * Get full balance from ledger (source of truth, no cache)
    */
   async getVerifiedBalance(userId: string, walletId: string): Promise<number> {

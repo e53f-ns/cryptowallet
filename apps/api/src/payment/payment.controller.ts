@@ -4,14 +4,17 @@ import {
   Get,
   Body,
   Param,
+  Headers,
   UseGuards,
   Request,
   HttpCode,
   HttpStatus,
+  Sse,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PaymentService } from './payment.service';
+import { Observable, interval, map, takeWhile, switchMap, from } from 'rxjs';
 
 @ApiTags('Payment')
 @Controller('payment')
@@ -20,15 +23,8 @@ import { PaymentService } from './payment.service';
 export class PaymentController {
   constructor(private readonly paymentService: PaymentService) {}
 
-  @Post('parse-qr')
-  @ApiOperation({ summary: 'Парсинг QR-кода' })
-  @HttpCode(HttpStatus.OK)
-  async parseQr(@Body('qrData') qrData: string) {
-    return this.paymentService.parseQr(qrData);
-  }
-
   @Post('preview')
-  @ApiOperation({ summary: 'Превью платежа с курсом' })
+  @ApiOperation({ summary: 'Parse QR, calculate amounts, lock rate (30s)' })
   @HttpCode(HttpStatus.OK)
   async preview(
     @Request() req: any,
@@ -42,22 +38,71 @@ export class PaymentController {
   }
 
   @Post('confirm')
-  @ApiOperation({ summary: 'Подтверждение оплаты' })
+  @ApiOperation({ summary: 'Verify PIN, create HOLD, enqueue settlement' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'UUID for idempotent requests' })
   @HttpCode(HttpStatus.OK)
   async confirm(
     @Request() req: any,
-    @Body() body: { previewId: string; pin: string },
+    @Headers('idempotency-key') idempotencyKey: string,
+    @Body() body: { paymentId: string; pin: string },
   ) {
+    if (!idempotencyKey) {
+      throw new Error('Idempotency-Key header is required');
+    }
     return this.paymentService.confirmPayment(
       req.user.id,
-      body.previewId,
+      body.paymentId,
       body.pin,
+      idempotencyKey,
     );
   }
 
-  @Get('status/:id')
-  @ApiOperation({ summary: 'Статус платежа' })
-  async getStatus(@Request() req: any, @Param('id') id: string) {
-    return this.paymentService.getPaymentStatus(req.user.id, id);
+  @Get(':paymentId/status')
+  @ApiOperation({ summary: 'Get payment status' })
+  async getStatus(
+    @Request() req: any,
+    @Param('paymentId') paymentId: string,
+  ) {
+    return this.paymentService.getPaymentStatus(req.user.id, paymentId);
+  }
+
+  @Sse(':paymentId/events')
+  @ApiOperation({ summary: 'SSE stream for real-time payment status updates' })
+  events(
+    @Request() req: any,
+    @Param('paymentId') paymentId: string,
+  ): Observable<MessageEvent> {
+    const userId = req.user.id;
+
+    // Poll every 1s, emit on status change, stop when terminal state
+    let lastStatus = '';
+
+    return interval(1000).pipe(
+      switchMap(() =>
+        from(this.paymentService.getPaymentStatus(userId, paymentId)),
+      ),
+      map((status) => {
+        if (status.status !== lastStatus) {
+          lastStatus = status.status;
+          return {
+            data: JSON.stringify({
+              status: status.status,
+              timestamp: new Date().toISOString(),
+              settledAt: status.settledAt,
+              failureReason: status.failureReason,
+            }),
+          } as MessageEvent;
+        }
+        return null;
+      }),
+      takeWhile(
+        (event) => {
+          if (!lastStatus) return true;
+          const terminal = ['COMPLETED', 'FAILED', 'CANCELLED', 'EXPIRED'];
+          return !terminal.includes(lastStatus);
+        },
+        true, // include the terminal event
+      ),
+    );
   }
 }

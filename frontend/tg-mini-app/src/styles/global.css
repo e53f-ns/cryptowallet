@@ -694,6 +694,243 @@ html { scroll-behavior: smooth; }
 .kyc-retry-tips h3 { font-size: 14px; font-weight: 700; margin-bottom: 10px; }
 .kyc-retry-tips li { font-size: 13px; padding: 4px 0; color: var(--text2); }
 
+/* ========== ANIMATIONS ========== */
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-8px) scale(1.02); }
+}
+
+@keyframes orbFloat {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.12; }
+  33% { transform: translate(15px, -10px) scale(1.1); opacity: 0.18; }
+  66% { transform: translate(-10px, 5px) scale(0.95); opacity: 0.1; }
+}
+
+@keyframes gradientShift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+.fade-in-up {
+  opacity: 0;
+  animation: fadeInUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ========== AMBIENT GLOW ========== */
+.ambient-glow {
+  position: fixed;
+  top: -100px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(circle, rgba(99,102,241,0.08), transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ========== ENHANCED BALANCE CARD ========== */
+.balance-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.balance-orb {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: blur(40px);
+}
+.balance-orb.orb-1 {
+  width: 120px; height: 120px;
+  top: -30px; right: -20px;
+  background: rgba(99,102,241,0.2);
+  animation: orbFloat 8s ease-in-out infinite;
+}
+.balance-orb.orb-2 {
+  width: 80px; height: 80px;
+  bottom: -20px; left: 10%;
+  background: rgba(139,92,246,0.15);
+  animation: orbFloat 10s ease-in-out infinite reverse;
+}
+
+.balance-currency {
+  font-size: 24px;
+  opacity: 0.6;
+  font-weight: 400;
+}
+
+/* Wallet chips (token balances) */
+.wallet-chips {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+  position: relative;
+  z-index: 1;
+}
+.wallet-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 24px;
+  font-size: 13px;
+  font-weight: 700;
+  color: white;
+  flex: 1;
+  justify-content: center;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+}
+.chip-icon { font-size: 16px; }
+.chip-balance { font-variant-numeric: tabular-nums; }
+.chip-label { font-size: 10px; opacity: 0.7; font-weight: 500; }
+
+.balance-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text3);
+  font-size: 13px;
+  margin-top: 12px;
+  position: relative;
+  z-index: 1;
+}
+.balance-empty-icon { font-size: 20px; }
+
+/* ========== ENHANCED ACTIONS ========== */
+.action-btn {
+  gap: 10px;
+  padding: 14px 6px;
+}
+.action-icon-wrap {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  font-size: 22px;
+  font-weight: 700;
+  transition: all 0.2s;
+}
+.action-btn:active .action-icon-wrap {
+  transform: scale(0.9);
+}
+.action-icon-char { font-style: normal; }
+.action-label { font-size: 11px; font-weight: 600; color: var(--text2); }
+
+/* ========== PROMO BANNER ========== */
+.promo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(135deg, rgba(99,102,241,0.12), rgba(139,92,246,0.08));
+  border: 1px solid rgba(99,102,241,0.2);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 20px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.promo-banner:active {
+  transform: scale(0.98);
+  background: linear-gradient(135deg, rgba(99,102,241,0.18), rgba(139,92,246,0.12));
+}
+.promo-content { display: flex; align-items: center; gap: 10px; }
+.promo-badge {
+  background: var(--gradient-accent);
+  color: white;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.5px;
+}
+.promo-text { font-size: 13px; font-weight: 600; color: var(--text); }
+.promo-arrow { font-size: 18px; color: var(--accent2); }
+
+/* ========== ENHANCED TX ROW ========== */
+.tx-icon-wrap {
+  width: 44px; height: 44px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 12px; font-size: 18px; font-weight: 700;
+  flex-shrink: 0;
+}
+.tx-icon-wrap.deposit {
+  background: rgba(52,211,153,0.1); color: var(--success);
+}
+.tx-icon-wrap.payment {
+  background: rgba(99,102,241,0.1); color: var(--accent);
+}
+
+.tx-meta {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text2); margin-top: 3px;
+}
+
+.tx-status-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+}
+.tx-status-dot.completed { background: var(--success); }
+.tx-status-dot.pending { background: var(--warning); animation: pulse 2s infinite; }
+.tx-status-dot.failed { background: var(--error); }
+.tx-status-dot.processing { background: var(--warning); animation: pulse 1.5s infinite; }
+
+.tx-status-text { font-size: 11px; }
+
+/* ========== EMPTY TRANSACTIONS ========== */
+.empty-transactions {
+  text-align: center;
+  padding: 40px 16px;
+}
+.empty-icon-wrap {
+  width: 64px; height: 64px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 20px; font-size: 28px;
+  margin: 0 auto 16px;
+}
+.empty-transactions p { color: var(--text2); font-size: 14px; font-weight: 600; }
+.empty-hint { font-size: 12px !important; color: var(--text3) !important; margin-top: 4px; font-weight: 400 !important; }
+
+/* ========== SKELETON LOADING ========== */
+.skeleton-wrap { display: flex; flex-direction: column; gap: 12px; }
+.skeleton-row { display: flex; gap: 10px; }
+.skeleton {
+  background: linear-gradient(90deg, var(--bg2) 25%, var(--bg3) 50%, var(--bg2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+  border-radius: var(--radius);
+}
+
+/* ========== GREETING ========== */
+.greeting-text {
+  font-size: 14px;
+  color: var(--text2);
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+.app-title {
+  font-size: 28px !important;
+  font-weight: 800;
+  letter-spacing: -0.8px;
+  background: linear-gradient(135deg, var(--text), var(--text2));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
 /* ========== UTILITIES ========== */
 
 /* Haptic-style press feedback */

@@ -1,137 +1,214 @@
-import { useEffect } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWalletStore } from '../stores/wallet';
+
+// Animated counter hook
+function useAnimatedNumber(target: number, duration = 800) {
+  const [value, setValue] = useState(0);
+  const prev = useRef(0);
+
+  useEffect(() => {
+    const start = prev.current;
+    const diff = target - start;
+    if (diff === 0) return;
+
+    const startTime = performance.now();
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      // Ease out cubic
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const current = start + diff * eased;
+      setValue(current);
+      if (progress < 1) requestAnimationFrame(step);
+      else prev.current = target;
+    };
+    requestAnimationFrame(step);
+  }, [target, duration]);
+
+  return value;
+}
 
 export default function Dashboard() {
   const { wallets, totalFiat, transactions, loading, fetchBalance, fetchTransactions } =
     useWalletStore();
   const navigate = useNavigate();
+  const [greeting, setGreeting] = useState('');
+  const [showContent, setShowContent] = useState(false);
+  const animatedTotal = useAnimatedNumber(Number(totalFiat) || 0);
 
   useEffect(() => {
     fetchBalance();
     fetchTransactions(5);
-    // Refresh every 30s
     const interval = setInterval(() => {
       fetchBalance();
       fetchTransactions(5);
     }, 30000);
+
+    // Time-based greeting
+    const h = new Date().getHours();
+    if (h < 6) setGreeting('Не спится? 🌙');
+    else if (h < 12) setGreeting('Доброе утро ☀️');
+    else if (h < 18) setGreeting('Добрый день 👋');
+    else setGreeting('Добрый вечер 🌆');
+
+    // Stagger content appearance
+    setTimeout(() => setShowContent(true), 100);
+
     return () => clearInterval(interval);
   }, []);
 
-  const networkLabel: Record<string, string> = {
-    TRON_USDT: 'USDT (TRC-20)',
-    TON: 'TON',
+  const networkMeta: Record<string, { label: string; icon: string; gradient: string }> = {
+    TRON_USDT: { label: 'USDT', icon: '💵', gradient: 'linear-gradient(135deg, #26A17B, #1A7A5C)' },
+    TON: { label: 'TON', icon: '💎', gradient: 'linear-gradient(135deg, #0098EA, #0077BB)' },
   };
 
-  const networkIcon: Record<string, string> = {
-    TRON_USDT: '💵',
-    TON: '💎',
+  const statusMap: Record<string, { icon: string; label: string }> = {
+    COMPLETED: { icon: '✓', label: 'Готово' },
+    PENDING: { icon: '◷', label: 'В обработке' },
+    FAILED: { icon: '✕', label: 'Ошибка' },
+    PROCESSING: { icon: '◷', label: 'Обработка' },
   };
 
   return (
-    <div className="page dashboard">
-      <div className="greeting">
-        <h1>CryptoWallet</h1>
-        <p className="subtitle">Оплачивай криптой ✨</p>
+    <div className={`page dashboard ${showContent ? 'visible' : ''}`}>
+      {/* Ambient glow */}
+      <div className="ambient-glow" />
+
+      {/* Greeting */}
+      <div className="greeting fade-in-up" style={{ animationDelay: '0ms' }}>
+        <p className="greeting-text">{greeting}</p>
+        <h1 className="app-title">CryptoWallet</h1>
       </div>
 
-      {/* Total Balance */}
-      <div className="balance-card">
-        <div className="balance-label">Общий баланс</div>
-        <div className="balance-total">≈ {Number(totalFiat).toLocaleString('ru-RU')} ₽</div>
+      {/* Balance Card */}
+      <div className="balance-card fade-in-up" style={{ animationDelay: '80ms' }}>
+        <div className="balance-orb orb-1" />
+        <div className="balance-orb orb-2" />
 
-        {wallets.map((w) => (
-          <div key={w.network} className="balance-row">
-            <span>
-              {networkIcon[w.network]} {networkLabel[w.network] || w.network}
-            </span>
-            <span className="balance-amount">{Number(w.balance).toFixed(2)}</span>
+        <div className="balance-label">ОБЩИЙ БАЛАНС</div>
+        <div className="balance-total">
+          ≈ {Math.round(animatedTotal).toLocaleString('ru-RU')} <span className="balance-currency">₽</span>
+        </div>
+
+        {wallets.length > 0 && (
+          <div className="wallet-chips">
+            {wallets.map((w) => {
+              const meta = networkMeta[w.network] || { label: w.network, icon: '🪙', gradient: 'var(--bg3)' };
+              return (
+                <div key={w.network} className="wallet-chip" style={{ background: meta.gradient }}>
+                  <span className="chip-icon">{meta.icon}</span>
+                  <span className="chip-balance">{Number(w.balance).toFixed(2)}</span>
+                  <span className="chip-label">{meta.label}</span>
+                </div>
+              );
+            })}
           </div>
-        ))}
+        )}
 
         {wallets.length === 0 && !loading && (
-          <div className="empty-state">
+          <div className="balance-empty">
+            <span className="balance-empty-icon">🏦</span>
             Пополните кошелёк, чтобы начать
           </div>
         )}
       </div>
 
       {/* Quick Actions */}
-      <div className="actions-row">
-        <button className="action-btn" onClick={() => navigate('/deposit/TRON_USDT')}>
-          <span className="action-icon">📥</span>
-          <span>Пополнить</span>
-        </button>
-        <button className="action-btn" onClick={() => navigate('/pay')}>
-          <span className="action-icon">📷</span>
-          <span>Оплатить</span>
-        </button>
-        <button className="action-btn disabled">
-          <span className="action-icon">📤</span>
-          <span>Вывести</span>
-        </button>
-      </div>
-
-      {/* Recent Transactions */}
-      <div className="section">
-        <div className="section-header">
-          <h2>Последние операции</h2>
-          <button className="link-btn" onClick={() => navigate('/history')}>
-            Все →
+      <div className="actions-row fade-in-up" style={{ animationDelay: '160ms' }}>
+        {[
+          { icon: '↓', label: 'Пополнить', path: '/deposit/TRON_USDT', color: '#34D399', active: true },
+          { icon: '◎', label: 'Оплатить', path: '/pay', color: '#818CF8', active: true },
+          { icon: '↑', label: 'Вывести', path: '', color: '#F87171', active: false },
+          { icon: '⇄', label: 'Обмен', path: '', color: '#FBBF24', active: false },
+        ].map((action, i) => (
+          <button
+            key={i}
+            className={`action-btn ${!action.active ? 'disabled' : ''}`}
+            onClick={() => action.path && navigate(action.path)}
+            style={{ animationDelay: `${200 + i * 50}ms` }}
+          >
+            <span className="action-icon-wrap" style={{ background: `${action.color}15`, color: action.color }}>
+              <span className="action-icon-char">{action.icon}</span>
+            </span>
+            <span className="action-label">{action.label}</span>
           </button>
-        </div>
-
-        {transactions.length === 0 && !loading && (
-          <div className="empty-state">Нет операций</div>
-        )}
-
-        {transactions.map((tx) => (
-          <div key={tx.id} className="tx-row">
-            <div className="tx-icon">
-              {tx.type === 'DEPOSIT' ? '📥' : tx.type === 'PAYMENT_QR' ? '📤' : '🔄'}
-            </div>
-            <div className="tx-info">
-              <div className="tx-title">
-                {tx.type === 'DEPOSIT'
-                  ? 'Пополнение'
-                  : tx.type === 'PAYMENT_QR'
-                    ? tx.recipient || 'Оплата'
-                    : tx.type}
-              </div>
-              <div className="tx-time">
-                {new Date(tx.createdAt).toLocaleString('ru-RU', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  day: 'numeric',
-                  month: 'short',
-                })}
-                {' · '}
-                <span className={`tx-status tx-status--${tx.status.toLowerCase()}`}>
-                  {tx.status === 'COMPLETED'
-                    ? '✅'
-                    : tx.status === 'PENDING'
-                      ? '⏳'
-                      : tx.status === 'FAILED'
-                        ? '❌'
-                        : tx.status}
-                </span>
-              </div>
-            </div>
-            <div className={`tx-amount ${tx.type === 'DEPOSIT' ? 'positive' : 'negative'}`}>
-              {tx.type === 'DEPOSIT' ? '+' : '-'}
-              {Number(tx.amount).toFixed(2)}
-              {tx.fiatAmount && (
-                <div className="tx-fiat">
-                  {tx.type === 'DEPOSIT' ? '' : '-'}
-                  {Number(tx.fiatAmount).toLocaleString('ru-RU')} ₽
-                </div>
-              )}
-            </div>
-          </div>
         ))}
       </div>
 
-      {loading && <div className="loader">Загрузка...</div>}
+      {/* Promo Banner */}
+      <div className="promo-banner fade-in-up" style={{ animationDelay: '300ms' }} onClick={() => navigate('/kyc')}>
+        <div className="promo-content">
+          <span className="promo-badge">NEW</span>
+          <span className="promo-text">Пройдите KYC → лимит до 300 000 ₽</span>
+        </div>
+        <span className="promo-arrow">→</span>
+      </div>
+
+      {/* Recent Transactions */}
+      <div className="section fade-in-up" style={{ animationDelay: '380ms' }}>
+        <div className="section-header">
+          <h2>Последние операции</h2>
+          <button className="link-btn" onClick={() => navigate('/history')}>Все →</button>
+        </div>
+
+        {transactions.length === 0 && !loading && (
+          <div className="empty-transactions">
+            <div className="empty-icon-wrap">
+              <span>📋</span>
+            </div>
+            <p>Нет операций</p>
+            <p className="empty-hint">Пополните кошелёк и начните оплачивать</p>
+          </div>
+        )}
+
+        <div className="tx-list">
+          {transactions.map((tx, i) => {
+            const isDeposit = tx.type === 'DEPOSIT';
+            const status = statusMap[tx.status] || { icon: '?', label: tx.status };
+            return (
+              <div
+                key={tx.id}
+                className="tx-row fade-in-up"
+                style={{ animationDelay: `${420 + i * 60}ms` }}
+              >
+                <div className={`tx-icon-wrap ${isDeposit ? 'deposit' : 'payment'}`}>
+                  <span>{isDeposit ? '↓' : tx.type === 'PAYMENT_QR' ? '◎' : '⇄'}</span>
+                </div>
+                <div className="tx-info">
+                  <div className="tx-title">
+                    {isDeposit ? 'Пополнение' : tx.type === 'PAYMENT_QR' ? (tx.recipient || 'Оплата') : tx.type}
+                  </div>
+                  <div className="tx-meta">
+                    {new Date(tx.createdAt).toLocaleString('ru-RU', {
+                      hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short',
+                    })}
+                    <span className={`tx-status-dot ${tx.status.toLowerCase()}`} />
+                    <span className="tx-status-text">{status.label}</span>
+                  </div>
+                </div>
+                <div className={`tx-amount ${isDeposit ? 'positive' : 'negative'}`}>
+                  {isDeposit ? '+' : '−'}{Number(tx.amount).toFixed(2)}
+                  {tx.fiatAmount && (
+                    <div className="tx-fiat">{Number(tx.fiatAmount).toLocaleString('ru-RU')} ₽</div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {loading && (
+        <div className="skeleton-wrap">
+          <div className="skeleton" style={{ height: 180, borderRadius: 20 }} />
+          <div className="skeleton-row">
+            <div className="skeleton" style={{ height: 80, flex: 1, borderRadius: 16 }} />
+            <div className="skeleton" style={{ height: 80, flex: 1, borderRadius: 16 }} />
+            <div className="skeleton" style={{ height: 80, flex: 1, borderRadius: 16 }} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

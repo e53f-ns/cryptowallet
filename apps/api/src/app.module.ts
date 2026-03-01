@@ -4,8 +4,9 @@ import { WalletModule } from './wallet/wallet.module';
 import { PaymentModule } from './payment/payment.module';
 import { KycModule } from './kyc/kyc.module';
 import { WithdrawalModule } from './withdrawal/withdrawal.module';
+import { ReferralModule } from './referral/referral.module';
 
 @Module({
-  imports: [AuthModule, WalletModule, PaymentModule, KycModule, WithdrawalModule],
+  imports: [AuthModule, WalletModule, PaymentModule, KycModule, WithdrawalModule, ReferralModule],
 })
 export class AppModule {}

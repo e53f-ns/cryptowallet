@@ -120,7 +120,7 @@ export default function Dashboard() {
           { icon: '↓', label: 'Пополнить', path: '/deposit/TRON_USDT', color: '#34D399', active: true },
           { icon: '◎', label: 'Оплатить', path: '/pay', color: '#818CF8', active: true },
           { icon: '↑', label: 'Вывести', path: '/withdraw', color: '#F87171', active: true },
-          { icon: '⇄', label: 'Обмен', path: '', color: '#FBBF24', active: false },
+          { icon: '♥', label: 'Друзья', path: '/referral', color: '#FBBF24', active: true },
         ].map((action, i) => (
           <button
             key={i}

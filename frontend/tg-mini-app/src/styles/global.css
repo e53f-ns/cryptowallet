@@ -1000,3 +1000,74 @@ button { -webkit-tap-highlight-color: transparent; }
   font-family: inherit;
 }
 .field-input:focus { border-color: var(--accent); }
+
+/* ========== REFERRAL ========== */
+.ref-stats { display: flex; gap: 8px; margin-bottom: 20px; }
+.ref-stat-card {
+  flex: 1; background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px; text-align: center;
+}
+.ref-stat-card.accent { background: rgba(99,102,241,0.1); border-color: rgba(99,102,241,0.2); }
+.ref-stat-value { font-size: 20px; font-weight: 800; margin-bottom: 2px; }
+.ref-stat-card.accent .ref-stat-value { color: var(--accent2); }
+.ref-stat-label { font-size: 11px; color: var(--text2); }
+
+.ref-share-card {
+  background: var(--gradient-card); border: 1px solid var(--border);
+  border-radius: 20px; padding: 24px; text-align: center;
+  margin-bottom: 20px; box-shadow: var(--shadow);
+}
+.ref-code-label { font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+.ref-code {
+  font-size: 24px; font-weight: 800; letter-spacing: 2px;
+  font-family: 'SF Mono', monospace;
+  color: var(--accent2); margin-bottom: 16px;
+}
+.ref-share-btns { display: flex; gap: 8px; }
+.ref-share-btn {
+  flex: 1; padding: 12px; border-radius: var(--radius-sm);
+  font-size: 13px; font-weight: 700; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid var(--border); background: var(--bg2); color: var(--text);
+  transition: all 0.15s;
+}
+.ref-share-btn:active { transform: scale(0.97); }
+.ref-share-btn.primary {
+  background: var(--gradient-accent); border-color: transparent; color: white;
+  box-shadow: 0 2px 12px rgba(99,102,241,0.3);
+}
+.ref-share-btn.copied { background: var(--success-bg); border-color: var(--success); color: var(--success); }
+
+.ref-how {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 20px; margin-bottom: 20px;
+}
+.ref-how h3 { font-size: 14px; font-weight: 700; margin-bottom: 16px; }
+.ref-steps { display: flex; flex-direction: column; gap: 16px; }
+.ref-step { display: flex; align-items: flex-start; gap: 12px; }
+.ref-step-num {
+  width: 28px; height: 28px; border-radius: 50%;
+  background: rgba(99,102,241,0.1); color: var(--accent);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 800; flex-shrink: 0;
+}
+.ref-step-title { font-size: 13px; font-weight: 700; }
+.ref-step-desc { font-size: 12px; color: var(--text2); margin-top: 2px; }
+
+.ref-apply { margin-bottom: 20px; }
+.ref-apply h3 { font-size: 14px; font-weight: 700; margin-bottom: 10px; }
+.ref-apply-row { display: flex; gap: 8px; }
+
+.ref-list { margin-bottom: 20px; }
+.ref-list h3 { font-size: 14px; font-weight: 700; margin-bottom: 12px; }
+.ref-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px; background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); margin-bottom: 8px;
+}
+.ref-item-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.ref-item-dot.active { background: var(--success); }
+.ref-item-dot.pending { background: var(--warning); }
+.ref-item-info { flex: 1; font-size: 13px; display: flex; justify-content: space-between; }
+.ref-item-date { color: var(--text2); font-size: 12px; }
+.ref-item-bonus { font-size: 13px; font-weight: 700; color: var(--success); }

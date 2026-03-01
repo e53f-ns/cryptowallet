@@ -5,6 +5,7 @@ import History from './pages/History';
 import Pay from './pages/Pay';
 import Kyc from './pages/Kyc';
 import Withdraw from './pages/Withdraw';
+import Referral from './pages/Referral';
 import Layout from './components/Layout';
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
         <Route path="/pay" element={<Pay />} />
         <Route path="/kyc" element={<Kyc />} />
         <Route path="/withdraw" element={<Withdraw />} />
+        <Route path="/referral" element={<Referral />} />
       </Routes>
     </Layout>
   );

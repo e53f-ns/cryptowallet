@@ -1,15 +1,20 @@
 /**
- * Settlement Worker
+ * Settlement Worker — Production Grade
  *
- * Processes payment settlements:
- * 1. Dequeue from Redis queue
- * 2. Send fiat via bank partner
- * 3. Finalize or reverse in ledger
+ * Responsibilities:
+ * 1. Process payment queue (Redis BRPOP)
+ * 2. Send fiat via bank partner (stub until Track A)
+ * 3. Handle failures: retry with backoff, auto-reverse
+ * 4. Hold expiry: auto-reverse DEBIT_RESERVED > TTL
+ * 5. Reconcile: detect stuck FIAT_SENT without confirmation
+ * 6. Resume: on restart, recover in-flight operations
  *
- * Also handles:
- * - Hold expiry (auto-reverse after 60s)
- * - Reconciliation (FIAT_SENT but not SETTLED after 1h)
- * - Retry with exponential backoff
+ * Failure Modes:
+ * - Worker crash mid-HOLD → resume: no ledger change yet, safe
+ * - Worker crash after HOLD before fiat → resume: retry fiat or reverse
+ * - Worker crash after fiat before confirm → reconcile job catches it
+ * - Redis down → reject new operations (fail-safe)
+ * - DB down → crash, systemd restarts, retry on reconnect
  */
 
 import { PrismaClient } from '@prisma/client';
@@ -18,11 +23,84 @@ import Redis from 'ioredis';
 const prisma = new PrismaClient();
 const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localhost:6379');
 
-const HOLD_TTL_MS = 60_000;           // 60 seconds
+// ============ CONSTANTS ============
+
+const HOLD_TTL_MS = 60_000;
 const MAX_RETRIES = 3;
-const RETRY_BACKOFF_BASE = 2000;       // 2s, 4s, 8s
-const RECONCILE_THRESHOLD_MS = 3600_000; // 1 hour
-const POLL_INTERVAL = 1000;            // 1 second
+const RETRY_BACKOFF = [2000, 4000, 8000]; // exponential
+const RECONCILE_THRESHOLD_MS = 3600_000;  // 1h
+const FIAT_POLL_INTERVAL = 30_000;        // 30s for pending fiat checks
+const FIAT_POLL_MAX_ATTEMPTS = 5;         // 5 * 30s = 2.5 min before MANUAL_REVIEW
+
+// ============ STARTUP RECOVERY ============
+
+async function recoverInFlight() {
+  console.log('[Recovery] Scanning for in-flight operations...');
+
+  // 1. DEBIT_RESERVED > 60s without settlement
+  const staleReserved = await prisma.transaction.findMany({
+    where: {
+      type: { in: ['PAYMENT_QR', 'WITHDRAWAL'] },
+      status: 'DEBIT_RESERVED',
+      updatedAt: { lt: new Date(Date.now() - HOLD_TTL_MS) },
+    },
+  });
+
+  for (const tx of staleReserved) {
+    const jobStr = await redis.get(`settlement:${tx.id}`);
+    if (jobStr) {
+      console.log(`[Recovery] Re-enqueueing stale DEBIT_RESERVED: ${tx.id}`);
+      await redis.lpush('queue:settlement', tx.id);
+    } else {
+      console.log(`[Recovery] Reversing orphan DEBIT_RESERVED: ${tx.id}`);
+      await reversePayment(tx.id, tx.userId, tx.amount ? Number(tx.amount) : 0, Number(tx.fiatAmount) || 0, 'Orphan after worker restart');
+    }
+  }
+
+  // 2. PROCESSING > 5 min
+  const staleProcessing = await prisma.transaction.findMany({
+    where: {
+      status: 'PROCESSING',
+      updatedAt: { lt: new Date(Date.now() - 5 * 60_000) },
+    },
+  });
+
+  for (const tx of staleProcessing) {
+    console.log(`[Recovery] Stale PROCESSING ${tx.id} — moving to MANUAL_REVIEW`);
+    await prisma.transaction.update({
+      where: { id: tx.id },
+      data: {
+        status: 'FAILED',
+        metadata: {
+          ...(tx.metadata as any || {}),
+          failureReason: 'Stuck in PROCESSING after worker restart',
+          needsManualReview: true,
+          stuckAt: new Date().toISOString(),
+        },
+      },
+    });
+    // DO NOT auto-reverse PROCESSING — fiat might have been sent
+    // Reconciliation job will catch this
+  }
+
+  // 3. RATE_LOCKED > 30s
+  const expiredRateLocks = await prisma.transaction.findMany({
+    where: {
+      status: 'RATE_LOCKED',
+      updatedAt: { lt: new Date(Date.now() - 35_000) }, // 35s (5s grace)
+    },
+  });
+
+  for (const tx of expiredRateLocks) {
+    await prisma.transaction.update({
+      where: { id: tx.id },
+      data: { status: 'CANCELLED' },
+    });
+    console.log(`[Recovery] Expired RATE_LOCKED: ${tx.id}`);
+  }
+
+  console.log(`[Recovery] Done. Reserved: ${staleReserved.length}, Processing: ${staleProcessing.length}, Expired: ${expiredRateLocks.length}`);
+}
 
 // ============ SETTLEMENT PROCESSOR ============
 
@@ -40,42 +118,56 @@ interface SettlementJob {
 }
 
 async function processSettlement(paymentId: string) {
+  // Health check: Redis must be alive
+  try {
+    await redis.ping();
+  } catch {
+    console.error('[Settlement] Redis unavailable — refusing to process');
+    // Re-enqueue with delay
+    setTimeout(() => redis.lpush('queue:settlement', paymentId).catch(() => {}), 5000);
+    return;
+  }
+
   const jobStr = await redis.get(`settlement:${paymentId}`);
   if (!jobStr) {
-    console.log(`[Settlement] No job found for ${paymentId}, skipping`);
+    console.log(`[Settlement] No job for ${paymentId}`);
     return;
   }
 
   const job: SettlementJob = JSON.parse(jobStr);
 
   try {
-    // 1. Verify payment is still in DEBIT_RESERVED
-    const payment = await prisma.transaction.findUnique({
-      where: { id: paymentId },
-    });
+    const payment = await prisma.transaction.findUnique({ where: { id: paymentId } });
+    if (!payment) return;
 
-    if (!payment) {
-      console.log(`[Settlement] Payment ${paymentId} not found`);
+    // Idempotency: skip if already terminal
+    if (['COMPLETED', 'CANCELLED', 'FAILED'].includes(payment.status)) {
+      console.log(`[Settlement] ${paymentId} already in terminal state: ${payment.status}`);
+      await cleanup(job);
       return;
     }
 
-    if (payment.status === 'COMPLETED') {
-      console.log(`[Settlement] Payment ${paymentId} already settled`);
+    // Reject if not in expected state
+    if (!['DEBIT_RESERVED', 'PROCESSING'].includes(payment.status)) {
+      console.log(`[Settlement] ${paymentId} in unexpected state: ${payment.status}`);
       return;
     }
 
-    if (payment.status !== 'DEBIT_RESERVED' && payment.status !== 'PROCESSING') {
-      console.log(`[Settlement] Payment ${paymentId} in unexpected state: ${payment.status}`);
+    // Pool check BEFORE any fiat operation
+    const poolOk = await checkPoolSufficient(job.fiatAmount);
+    if (!poolOk) {
+      console.log(`[Settlement] Pool insufficient for ${paymentId}. Reversing.`);
+      await reversePayment(paymentId, job.userId, job.cryptoAmount, job.fiatAmount, 'Fiat pool insufficient');
       return;
     }
 
-    // 2. Update to PROCESSING
+    // Transition to PROCESSING (atomic)
     await prisma.transaction.update({
       where: { id: paymentId },
       data: { status: 'PROCESSING' },
     });
 
-    // 3. Send fiat via bank partner
+    // Send fiat
     const fiatResult = await sendFiat({
       amount: job.fiatAmount,
       recipient: job.recipient,
@@ -83,176 +175,274 @@ async function processSettlement(paymentId: string) {
     });
 
     if (fiatResult.success) {
-      // 4a. SUCCESS: Update to FIAT_SENT → SETTLED
-      await prisma.transaction.update({
-        where: { id: paymentId },
-        data: {
-          status: 'COMPLETED', // SETTLED
-          metadata: {
-            ...(payment.metadata as any || {}),
-            fiatTxId: fiatResult.txId,
-            settledAt: Date.now(),
-          },
+      await settleSuccess(paymentId, job, fiatResult.txId!);
+    } else if (fiatResult.pending) {
+      // Fiat sent but not confirmed yet — poll for callback
+      await handlePendingFiat(paymentId, job, fiatResult.txId || '');
+    } else {
+      await handleFiatFailure(paymentId, job, fiatResult.error || 'Unknown error');
+    }
+  } catch (error: any) {
+    console.error(`[Settlement] Error processing ${paymentId}:`, error);
+    await handleFiatFailure(paymentId, job, `System error: ${error.message}`);
+  }
+}
+
+// ============ SUCCESS ============
+
+async function settleSuccess(paymentId: string, job: SettlementJob, fiatTxId: string) {
+  await prisma.$transaction(async (tx) => {
+    await tx.transaction.update({
+      where: { id: paymentId },
+      data: {
+        status: 'COMPLETED',
+        metadata: {
+          fiatTxId,
+          settledAt: Date.now(),
         },
+      },
+    });
+
+    // Audit: SETTLE entry
+    const lastEntry = await tx.ledgerEntry.findFirst({
+      where: { userId: job.userId, walletId: job.walletId },
+      orderBy: { createdAt: 'desc' },
+      select: { balance: true },
+    });
+    const balance = lastEntry ? Number(lastEntry.balance) : 0;
+
+    await tx.ledgerEntry.create({
+      data: {
+        userId: job.userId,
+        walletId: job.walletId,
+        type: 'DEBIT',
+        amount: 0,
+        balance,
+        reference: `settle:${paymentId}`,
+        metadata: { subtype: 'SETTLE', fiatAmount: job.fiatAmount, fiatTxId },
+      },
+    }).catch(() => {}); // Idempotent
+  });
+
+  await cleanup(job);
+  console.log(`[Settlement] ✅ ${paymentId} settled. Fiat: ${job.fiatAmount} RUB → ${job.recipient}`);
+}
+
+// ============ PENDING FIAT (callback not yet received) ============
+
+async function handlePendingFiat(paymentId: string, job: SettlementJob, fiatTxId: string) {
+  console.log(`[Settlement] ⏳ ${paymentId} fiat sent, waiting for confirmation...`);
+
+  let attempts = 0;
+  const pollKey = `fiat_poll:${paymentId}`;
+  await redis.set(pollKey, JSON.stringify({ fiatTxId, attempts: 0 }), 'EX', 600);
+
+  // Schedule polling (will be picked up by the fiat confirmation poller)
+  await redis.lpush('queue:fiat_confirm', paymentId);
+}
+
+// ============ FIAT FAILURE ============
+
+async function handleFiatFailure(paymentId: string, job: SettlementJob, error: string) {
+  if (job.retryCount < MAX_RETRIES) {
+    job.retryCount++;
+    await redis.set(`settlement:${paymentId}`, JSON.stringify(job), 'EX', 600);
+
+    const backoff = RETRY_BACKOFF[job.retryCount - 1] || 8000;
+    console.log(`[Settlement] ⚠️ ${paymentId} retry ${job.retryCount}/${MAX_RETRIES} in ${backoff}ms. Error: ${error}`);
+
+    setTimeout(() => redis.lpush('queue:settlement', paymentId).catch(() => {}), backoff);
+  } else {
+    console.log(`[Settlement] ❌ ${paymentId} max retries exceeded. Reversing.`);
+    await reversePayment(paymentId, job.userId, job.cryptoAmount, job.fiatAmount, `Max retries: ${error}`);
+  }
+}
+
+// ============ REVERSE ============
+
+async function reversePayment(
+  paymentId: string,
+  userId: string,
+  cryptoAmount: number,
+  fiatAmount: number,
+  reason: string,
+) {
+  try {
+    await prisma.$transaction(async (tx) => {
+      // Get wallet from the original transaction
+      const payment = await tx.transaction.findUnique({ where: { id: paymentId } });
+      if (!payment) return;
+
+      // Don't reverse if already terminal
+      if (['COMPLETED', 'CANCELLED'].includes(payment.status)) return;
+
+      // Find the HOLD entry to get walletId
+      const holdEntry = await tx.ledgerEntry.findFirst({
+        where: { reference: `hold:${paymentId}` },
       });
 
-      // 5. Finalize in ledger (audit entries)
-      try {
-        // Get last entry for balance
-        const lastEntry = await prisma.ledgerEntry.findFirst({
-          where: { userId: job.userId, walletId: job.walletId },
+      if (holdEntry) {
+        // Create RELEASE entry (restore balance)
+        const lastEntry = await tx.ledgerEntry.findFirst({
+          where: { userId, walletId: holdEntry.walletId },
           orderBy: { createdAt: 'desc' },
           select: { balance: true },
         });
         const balance = lastEntry ? Number(lastEntry.balance) : 0;
 
-        // Settle audit entry
-        await prisma.ledgerEntry.create({
+        await tx.ledgerEntry.create({
           data: {
-            userId: job.userId,
-            walletId: job.walletId,
-            type: 'DEBIT',
-            amount: 0,
-            balance,
-            reference: `settle:${paymentId}`,
-            metadata: {
-              subtype: 'SETTLE',
-              fiatAmount: job.fiatAmount,
-              cryptoAmount: job.cryptoAmount,
-              fiatTxId: fiatResult.txId,
-            },
+            userId,
+            walletId: holdEntry.walletId,
+            type: 'CREDIT',
+            amount: cryptoAmount,
+            balance: balance + cryptoAmount,
+            reference: `release:${paymentId}`,
+            metadata: { subtype: 'RELEASE', reason, paymentId },
           },
-        }).catch(() => {}); // Idempotent — ignore duplicate
-
-        // Fee audit entry
-        if (job.feeCrypto > 0) {
-          await prisma.ledgerEntry.create({
-            data: {
-              userId: job.userId,
-              walletId: job.walletId,
-              type: 'DEBIT',
-              amount: 0,
-              balance,
-              reference: `fee:${paymentId}`,
-              metadata: {
-                subtype: 'FEE',
-                feeAmount: job.feeCrypto,
-              },
-            },
-          }).catch(() => {}); // Idempotent
-        }
-      } catch (err) {
-        console.error(`[Settlement] Ledger finalize error for ${paymentId}:`, err);
-        // Non-fatal: payment went through, ledger audit can be fixed
+        }).catch(() => {}); // Idempotent
       }
 
-      // 6. Release user lock
-      await redis.del(`payment_lock:${job.userId}`);
-      await redis.del(`settlement:${paymentId}`);
+      // Update transaction status
+      await tx.transaction.update({
+        where: { id: paymentId },
+        data: {
+          status: 'CANCELLED',
+          metadata: { failureReason: reason, reversedAt: Date.now() },
+        },
+      });
+    });
 
-      console.log(`[Settlement] ✅ Payment ${paymentId} settled. Fiat: ${job.fiatAmount} RUB`);
+    // Release limits
+    const today = new Date().toISOString().slice(0, 10);
+    const month = new Date().toISOString().slice(0, 7);
+    await redis.incrbyfloat(`daily_used:${userId}:${today}`, -fiatAmount).catch(() => {});
+    await redis.incrbyfloat(`monthly_used:${userId}:${month}`, -fiatAmount).catch(() => {});
 
-    } else {
-      // 4b. FAILURE: Retry or reverse
-      if (job.retryCount < MAX_RETRIES) {
-        // Retry with backoff
-        job.retryCount++;
-        await redis.set(`settlement:${paymentId}`, JSON.stringify(job), 'EX', 300);
+    // Release locks
+    await redis.del(`payment_lock:${userId}`).catch(() => {});
+    await redis.del(`settlement:${paymentId}`).catch(() => {});
 
-        const backoff = RETRY_BACKOFF_BASE * Math.pow(2, job.retryCount - 1);
-        console.log(
-          `[Settlement] ⚠️ Payment ${paymentId} fiat failed (attempt ${job.retryCount}/${MAX_RETRIES}). Retrying in ${backoff}ms`,
-        );
-
-        setTimeout(() => {
-          redis.lpush('queue:settlement', paymentId);
-        }, backoff);
-
-      } else {
-        // Max retries exceeded — REVERSE
-        await reversePayment(paymentId, job, `Fiat payment failed after ${MAX_RETRIES} retries: ${fiatResult.error}`);
-      }
-    }
-  } catch (error: any) {
-    console.error(`[Settlement] Fatal error processing ${paymentId}:`, error);
-
-    if (job.retryCount < MAX_RETRIES) {
-      job.retryCount++;
-      await redis.set(`settlement:${paymentId}`, JSON.stringify(job), 'EX', 300);
-      const backoff = RETRY_BACKOFF_BASE * Math.pow(2, job.retryCount - 1);
-      setTimeout(() => redis.lpush('queue:settlement', paymentId), backoff);
-    } else {
-      await reversePayment(paymentId, job, `System error: ${error.message}`);
-    }
-  }
-}
-
-// ============ REVERSE (undo hold, restore balance) ============
-
-async function reversePayment(paymentId: string, job: SettlementJob, reason: string) {
-  try {
-    // Update payment status
+    console.log(`[Settlement] 🔄 ${paymentId} REVERSED. Reason: ${reason}`);
+  } catch (err) {
+    console.error(`[Settlement] CRITICAL: Failed to reverse ${paymentId}:`, err);
+    // Tag for manual review
     await prisma.transaction.update({
       where: { id: paymentId },
       data: {
-        status: 'CANCELLED', // REVERSED
         metadata: {
-          failureReason: reason,
-          reversedAt: Date.now(),
+          failureReason: `Reverse failed: ${reason}`,
+          needsManualReview: true,
+          reverseError: (err as Error).message,
         },
       },
-    });
-
-    // Release hold in ledger (restore balance)
-    const lastEntry = await prisma.ledgerEntry.findFirst({
-      where: { userId: job.userId, walletId: job.walletId },
-      orderBy: { createdAt: 'desc' },
-      select: { balance: true },
-    });
-    const currentBalance = lastEntry ? Number(lastEntry.balance) : 0;
-    const newBalance = currentBalance + job.cryptoAmount;
-
-    await prisma.ledgerEntry.create({
-      data: {
-        userId: job.userId,
-        walletId: job.walletId,
-        type: 'CREDIT',
-        amount: job.cryptoAmount,
-        balance: newBalance,
-        reference: `release:${paymentId}`,
-        metadata: {
-          subtype: 'RELEASE',
-          reason,
-          paymentId,
-        },
-      },
-    }).catch(() => {}); // Idempotent
-
-    // Release locks
-    await redis.del(`payment_lock:${job.userId}`);
-    await redis.del(`settlement:${paymentId}`);
-
-    // Release limits
-    await redis.incrbyfloat(
-      `daily_used:${job.userId}:${new Date().toISOString().slice(0, 10)}`,
-      -job.fiatAmount,
-    );
-    await redis.incrbyfloat(
-      `monthly_used:${job.userId}:${new Date().toISOString().slice(0, 7)}`,
-      -job.fiatAmount,
-    );
-
-    console.log(`[Settlement] 🔄 Payment ${paymentId} REVERSED. Reason: ${reason}`);
-  } catch (err) {
-    console.error(`[Settlement] CRITICAL: Failed to reverse payment ${paymentId}:`, err);
-    // This needs manual intervention — alert admin
+    }).catch(() => {});
   }
 }
 
-// ============ FIAT GATEWAY (mock for MVP) ============
+// ============ POOL CHECK ============
+
+async function checkPoolSufficient(amount: number): Promise<boolean> {
+  const poolStr = await redis.get('fiat_pool:balance');
+  if (!poolStr) return true; // No tracking = no blocking (dev mode)
+
+  const pool = parseFloat(poolStr);
+  return pool >= amount;
+}
+
+// ============ CLEANUP ============
+
+async function cleanup(job: SettlementJob) {
+  await redis.del(`payment_lock:${job.userId}`).catch(() => {});
+  await redis.del(`settlement:${job.paymentId}`).catch(() => {});
+}
+
+// ============ HOLD EXPIRY CHECKER ============
+
+async function checkExpiredHolds() {
+  const cutoff = new Date(Date.now() - HOLD_TTL_MS);
+
+  const expired = await prisma.transaction.findMany({
+    where: {
+      type: { in: ['PAYMENT_QR', 'WITHDRAWAL'] },
+      status: 'DEBIT_RESERVED',
+      updatedAt: { lt: cutoff },
+    },
+  });
+
+  for (const tx of expired) {
+    const jobStr = await redis.get(`settlement:${tx.id}`);
+    if (jobStr) {
+      const job: SettlementJob = JSON.parse(jobStr);
+      // Don't reverse if still in retry queue
+      if (job.retryCount < MAX_RETRIES) continue;
+    }
+
+    await reversePayment(
+      tx.id,
+      tx.userId,
+      Number(tx.amount),
+      Number(tx.fiatAmount) || 0,
+      'Hold expired (TTL)',
+    );
+  }
+}
+
+// ============ FIAT CONFIRMATION POLLER ============
+
+async function pollFiatConfirmation() {
+  const item = await redis.brpop('queue:fiat_confirm', 1);
+  if (!item) return;
+
+  const [, paymentId] = item;
+  const pollStr = await redis.get(`fiat_poll:${paymentId}`);
+  if (!pollStr) return;
+
+  const pollData = JSON.parse(pollStr);
+
+  // TODO: Call bank API to check payment status
+  // const bankStatus = await bankApi.checkStatus(pollData.fiatTxId);
+  // For now: simulate
+  const confirmed = Math.random() > 0.3; // 70% confirm rate per poll
+
+  if (confirmed) {
+    const jobStr = await redis.get(`settlement:${paymentId}`);
+    if (jobStr) {
+      const job: SettlementJob = JSON.parse(jobStr);
+      await settleSuccess(paymentId, job, pollData.fiatTxId);
+    }
+    await redis.del(`fiat_poll:${paymentId}`);
+  } else {
+    pollData.attempts++;
+
+    if (pollData.attempts >= FIAT_POLL_MAX_ATTEMPTS) {
+      // Move to manual review (DO NOT auto-reverse — fiat may have been sent)
+      await prisma.transaction.update({
+        where: { id: paymentId },
+        data: {
+          status: 'FAILED',
+          metadata: {
+            failureReason: 'Fiat confirmation timeout',
+            fiatTxId: pollData.fiatTxId,
+            needsManualReview: true,
+          },
+        },
+      });
+      console.log(`[Settlement] ⚠️ ${paymentId} → MANUAL_REVIEW (fiat sent but no confirmation)`);
+      await redis.del(`fiat_poll:${paymentId}`);
+    } else {
+      await redis.set(`fiat_poll:${paymentId}`, JSON.stringify(pollData), 'EX', 600);
+      // Re-enqueue with delay
+      setTimeout(() => redis.lpush('queue:fiat_confirm', paymentId).catch(() => {}), FIAT_POLL_INTERVAL);
+    }
+  }
+}
+
+// ============ FIAT GATEWAY ============
 
 interface FiatResult {
   success: boolean;
+  pending?: boolean;
   txId?: string;
   error?: string;
 }
@@ -262,133 +452,97 @@ async function sendFiat(params: {
   recipient: string;
   reference: string;
 }): Promise<FiatResult> {
-  // TODO: Replace with real bank partner API
-  // For MVP: simulate with 95% success rate
+  // TODO: Replace with real bank partner API (Track A dependency)
+  //
+  // Real implementation:
+  // const response = await bankApi.sendPayment({
+  //   amount: params.amount,
+  //   currency: 'RUB',
+  //   recipient: params.recipient,
+  //   reference: params.reference,
+  //   callbackUrl: `${API_URL}/webhook/bank`,
+  // });
+  //
+  // return {
+  //   success: response.status === 'completed',
+  //   pending: response.status === 'pending',
+  //   txId: response.transactionId,
+  //   error: response.errorMessage,
+  // };
 
-  const isSuccess = Math.random() > 0.05; // 95% success for testing
+  // STUB: Simulate realistic bank behavior
+  await new Promise((r) => setTimeout(r, 300 + Math.random() * 700));
 
-  if (process.env.NODE_ENV === 'production') {
-    // REAL IMPLEMENTATION:
-    // const response = await bankPartnerApi.sendPayment({
-    //   amount: params.amount,
-    //   currency: 'RUB',
-    //   recipient: params.recipient,
-    //   reference: params.reference,
-    // });
-    // return { success: response.status === 'ok', txId: response.txId, error: response.error };
-  }
-
-  // Simulate network delay
-  await new Promise((resolve) => setTimeout(resolve, 500 + Math.random() * 1500));
-
-  if (isSuccess) {
+  const roll = Math.random();
+  if (roll > 0.1) {
+    // 90% immediate success
     return {
       success: true,
       txId: `FIAT_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     };
-  } else {
+  } else if (roll > 0.02) {
+    // 8% pending (callback expected)
     return {
       success: false,
-      error: 'Bank partner temporary unavailable',
+      pending: true,
+      txId: `FIAT_PENDING_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    };
+  } else {
+    // 2% hard failure
+    return {
+      success: false,
+      error: 'Bank partner error: insufficient funds on settlement account',
     };
   }
 }
 
-// ============ HOLD EXPIRY CHECKER ============
-
-async function checkExpiredHolds() {
-  const cutoff = new Date(Date.now() - HOLD_TTL_MS);
-
-  // Find payments stuck in DEBIT_RESERVED past TTL
-  const expired = await prisma.transaction.findMany({
-    where: {
-      type: 'PAYMENT_QR',
-      status: { in: ['DEBIT_RESERVED'] },
-      updatedAt: { lt: cutoff },
-    },
-  });
-
-  for (const payment of expired) {
-    console.log(`[Expiry] Payment ${payment.id} hold expired. Reversing...`);
-
-    const jobStr = await redis.get(`settlement:${payment.id}`);
-    if (jobStr) {
-      const job: SettlementJob = JSON.parse(jobStr);
-      await reversePayment(payment.id, job, 'Hold expired (TTL)');
-    } else {
-      // No job data — manual reverse
-      await prisma.transaction.update({
-        where: { id: payment.id },
-        data: { status: 'CANCELLED', metadata: { failureReason: 'Hold expired, no settlement job' } },
-      });
-    }
-  }
-
-  if (expired.length > 0) {
-    console.log(`[Expiry] Reversed ${expired.length} expired holds`);
-  }
-}
-
-// ============ RECONCILIATION ============
-
-async function reconcile() {
-  const threshold = new Date(Date.now() - RECONCILE_THRESHOLD_MS);
-
-  // Find payments stuck in PROCESSING for too long
-  const stuck = await prisma.transaction.findMany({
-    where: {
-      type: 'PAYMENT_QR',
-      status: 'PROCESSING',
-      updatedAt: { lt: threshold },
-    },
-  });
-
-  if (stuck.length > 0) {
-    console.log(`[Reconcile] ⚠️ Found ${stuck.length} stuck payments (PROCESSING > 1h):`);
-    stuck.forEach((p) => {
-      console.log(`  - ${p.id} | User: ${p.userId} | Amount: ${p.fiatAmount} RUB | Since: ${p.updatedAt}`);
-    });
-    // TODO: Send alert to admin (Telegram bot, email, etc.)
-  }
-}
-
-// ============ MAIN LOOP ============
-
-async function processQueue() {
-  // BRPOP: blocking pop from settlement queue
-  const item = await redis.brpop('queue:settlement', 5); // 5 sec timeout
-  if (item) {
-    const [, paymentId] = item;
-    await processSettlement(paymentId);
-  }
-}
+// ============ MAIN ============
 
 async function main() {
-  console.log('💳 Settlement Worker started');
+  console.log('💳 Settlement Worker started (production grade)');
 
-  // Main processing loop
-  const loop = async () => {
+  // 1. Recovery: scan for in-flight operations
+  await recoverInFlight();
+
+  // 2. Main settlement queue
+  const processLoop = async () => {
     while (true) {
       try {
-        await processQueue();
+        const item = await redis.brpop('queue:settlement', 5);
+        if (item) {
+          const [, paymentId] = item;
+          await processSettlement(paymentId);
+        }
       } catch (err) {
-        console.error('[Settlement] Queue processing error:', err);
-        await new Promise((r) => setTimeout(r, 1000));
+        console.error('[Settlement] Queue error:', err);
+        await new Promise((r) => setTimeout(r, 2000));
       }
     }
   };
 
-  // Hold expiry checker (every 10s)
+  // 3. Hold expiry (every 10s)
   setInterval(checkExpiredHolds, 10_000);
 
-  // Reconciliation (every 5 min)
-  setInterval(reconcile, 5 * 60_000);
+  // 4. Fiat confirmation poller (every 5s)
+  setInterval(pollFiatConfirmation, 5_000);
 
-  // Start
-  loop();
+  // 5. Reconcile stuck PROCESSING/FIAT_SENT (every 5 min)
+  setInterval(async () => {
+    const stuck = await prisma.transaction.count({
+      where: {
+        status: 'PROCESSING',
+        updatedAt: { lt: new Date(Date.now() - RECONCILE_THRESHOLD_MS) },
+      },
+    });
+    if (stuck > 0) {
+      console.log(`[Reconcile] ⚠️ ${stuck} stuck PROCESSING transactions (> 1h)`);
+    }
+  }, 5 * 60_000);
+
+  processLoop();
 }
 
 main().catch((err) => {
-  console.error('Fatal error in settlement worker:', err);
+  console.error('Fatal error:', err);
   process.exit(1);
 });

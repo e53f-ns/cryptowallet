@@ -17,13 +17,17 @@ model User {
   pinSalt      String?
   pinAttempts  Int       @default(0)
   pinLockedAt  DateTime?
-  kycStatus    KycStatus @default(NONE)
-  kycLevel     Int       @default(0)
-  referralCode String    @unique @default(cuid())
-  referredBy   String?
-  isBlocked    Boolean   @default(false)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  kycStatus       KycStatus @default(NONE)
+  kycLevel        Int       @default(0)
+  kycApplicantId  String?   @unique  // Sumsub applicant ID
+  kycVerifiedAt   DateTime?
+  kycRejectReason String?
+  referralCode    String    @unique @default(cuid())
+  referredBy      String?
+  isBlocked       Boolean   @default(false)
+  metadata        Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   wallets       Wallet[]
   transactions  Transaction[]
@@ -36,9 +40,12 @@ model User {
 enum KycStatus {
   NONE
   PENDING
+  ON_HOLD
+  VERIFIED
+  REJECTED
+  ERROR
   BASIC
   FULL
-  REJECTED
 }
 
 // ==================== WALLETS ====================

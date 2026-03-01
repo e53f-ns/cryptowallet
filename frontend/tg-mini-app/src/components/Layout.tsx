@@ -13,6 +13,7 @@ export default function Layout({ children }: Props) {
     { path: '/pay', icon: '📷', label: 'Оплатить' },
     { path: '/deposit/TRON_USDT', icon: '📥', label: 'Пополнить' },
     { path: '/history', icon: '📜', label: 'История' },
+    { path: '/kyc', icon: '🪪', label: 'KYC' },
   ];
 
   return (

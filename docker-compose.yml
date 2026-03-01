@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: cw_user
       POSTGRES_PASSWORD: ${DB_PASSWORD:-cw_dev_pass_2026}
     ports:
-      - '5432:5432'
+      - '5433:5432'
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:

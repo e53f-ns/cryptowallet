@@ -2,8 +2,9 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from './auth/auth.module';
 import { WalletModule } from './wallet/wallet.module';
 import { PaymentModule } from './payment/payment.module';
+import { KycModule } from './kyc/kyc.module';
 
 @Module({
-  imports: [AuthModule, WalletModule, PaymentModule],
+  imports: [AuthModule, WalletModule, PaymentModule, KycModule],
 })
 export class AppModule {}

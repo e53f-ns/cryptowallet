@@ -1,9 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
+import { LedgerService } from './ledger.service';
 
 @Injectable()
 export class WalletService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ledger: LedgerService,
+  ) {}
 
   async getBalance(userId: string) {
     const wallets = await this.prisma.wallet.findMany({
@@ -11,23 +15,28 @@ export class WalletService {
     });
 
     // TODO: fetch real-time exchange rates
-    const rates = { TRON_USDT: 90.0, TON: 400.0 };
+    const rates: Record<string, number> = { TRON_USDT: 90.0, TON: 400.0 };
+
+    const walletsWithBalance = await Promise.all(
+      wallets.map(async (w) => {
+        const balance = await this.ledger.getBalance(userId, w.id);
+        return {
+          network: w.network,
+          balance: balance.toFixed(4),
+          fiatEquivalent: (balance * (rates[w.network] || 0)).toFixed(2),
+          fiatCurrency: 'RUB',
+        };
+      }),
+    );
+
+    const totalFiat = walletsWithBalance.reduce(
+      (sum, w) => sum + parseFloat(w.fiatEquivalent),
+      0,
+    );
 
     return {
-      wallets: wallets.map((w) => ({
-        network: w.network,
-        balance: w.balance.toString(),
-        fiatEquivalent: (
-          Number(w.balance) * (rates[w.network] || 0)
-        ).toFixed(2),
-        fiatCurrency: 'RUB',
-      })),
-      totalFiatEquivalent: wallets
-        .reduce(
-          (sum, w) => sum + Number(w.balance) * (rates[w.network] || 0),
-          0,
-        )
-        .toFixed(2),
+      wallets: walletsWithBalance,
+      totalFiatEquivalent: totalFiat.toFixed(2),
     };
   }
 

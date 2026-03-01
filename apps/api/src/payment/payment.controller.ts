@@ -81,19 +81,18 @@ export class PaymentController {
       switchMap(() =>
         from(this.paymentService.getPaymentStatus(userId, paymentId)),
       ),
-      map((status) => {
-        if (status.status !== lastStatus) {
-          lastStatus = status.status;
-          return {
-            data: JSON.stringify({
-              status: status.status,
-              timestamp: new Date().toISOString(),
-              settledAt: status.settledAt,
-              failureReason: status.failureReason,
-            }),
-          } as MessageEvent;
-        }
-        return null;
+      map((status): MessageEvent => {
+        const changed = status.status !== lastStatus;
+        lastStatus = status.status;
+        return {
+          data: JSON.stringify({
+            status: status.status,
+            changed,
+            timestamp: new Date().toISOString(),
+            settledAt: status.settledAt,
+            failureReason: status.failureReason,
+          }),
+        } as MessageEvent;
       }),
       takeWhile(
         (event) => {

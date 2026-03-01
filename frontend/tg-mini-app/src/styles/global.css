@@ -407,3 +407,49 @@ body {
 /* Error */
 .error-icon { font-size: 64px; margin-bottom: 16px; }
 .error-text { color: var(--error); font-size: 14px; margin-bottom: 24px; line-height: 1.5; }
+
+/* ========== KYC SCREENS ========== */
+.kyc-screen { padding-top: 10px; }
+.kyc-center { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 20px 0; }
+.kyc-icon { font-size: 56px; margin-bottom: 12px; }
+.kyc-desc { color: var(--text2); font-size: 13px; line-height: 1.6; max-width: 300px; margin: 8px auto 20px; }
+.kyc-hero { text-align: center; margin-bottom: 20px; }
+.kyc-hero h1 { font-size: 22px; font-weight: 800; }
+
+.kyc-levels { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+.kyc-level {
+  background: var(--bg2); border-radius: var(--radius); padding: 12px;
+  text-align: center; min-width: 90px; border: 2px solid rgba(255,255,255,0.06);
+}
+.kyc-level.current { border-color: var(--accent); }
+.kyc-level.target { border-color: var(--success); }
+.level-badge { font-size: 24px; margin-bottom: 4px; }
+.level-name { font-size: 11px; font-weight: 600; margin-bottom: 4px; }
+.level-limit { font-size: 10px; color: var(--text2); }
+.kyc-arrow { font-size: 18px; color: var(--text2); }
+
+.kyc-requirements { background: var(--bg2); border-radius: var(--radius); padding: 16px; margin-bottom: 20px; }
+.kyc-requirements h3 { font-size: 13px; margin-bottom: 8px; }
+.kyc-requirements ul { list-style: none; padding: 0; }
+.kyc-requirements li { font-size: 13px; padding: 4px 0; color: var(--text2); }
+
+.kyc-status-badge {
+  display: inline-block; padding: 6px 16px; border-radius: 20px;
+  font-size: 12px; font-weight: 600; margin-top: 12px;
+}
+.kyc-status-badge.pending { background: rgba(245,158,11,0.15); color: var(--warning); }
+.kyc-status-badge.verified { background: rgba(16,185,129,0.15); color: var(--success); }
+
+.kyc-limits-card {
+  background: var(--bg2); border-radius: var(--radius); padding: 16px; margin: 16px 0;
+}
+.kyc-limits-card h3 { font-size: 13px; margin-bottom: 10px; }
+.limit-row {
+  display: flex; justify-content: space-between; padding: 6px 0;
+  font-size: 13px; color: var(--text2);
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+}
+
+.kyc-retry-tips { background: var(--bg2); border-radius: var(--radius); padding: 16px; margin-bottom: 20px; }
+.kyc-retry-tips h3 { font-size: 13px; margin-bottom: 8px; }
+.kyc-retry-tips li { font-size: 12px; padding: 3px 0; color: var(--text2); }

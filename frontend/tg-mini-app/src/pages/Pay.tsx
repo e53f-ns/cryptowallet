@@ -30,13 +30,142 @@ export default function Pay() {
   const idempotencyKeyRef = useRef(uuid());
   const navigate = useNavigate();
 
-  // QR Scanner (placeholder — real implementation uses html5-qrcode)
+  // QR Scanner
   const [qrInput, setQrInput] = useState('');
+  const [scannerActive, setScannerActive] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const scannerRef = useRef<any>(null);
+  const scanLockRef = useRef(false);
+  const videoRef = useRef<HTMLDivElement>(null);
+
+  // Start camera scanner
+  useEffect(() => {
+    if (step !== 'scan') {
+      void stopScanner();
+      return;
+    }
+    void startScanner();
+    return () => { void stopScanner(); };
+  }, [step]);
+
+  async function startScanner() {
+    if (scannerRef.current) return;
+    setCameraError('');
+
+    try {
+      // Dynamic import to avoid SSR issues
+      const { Html5Qrcode } = await import('html5-qrcode');
+
+      const scanner = new Html5Qrcode('qr-reader', { verbose: false });
+      scannerRef.current = scanner;
+
+      // Try to use back camera first (mobile)
+      const cameras = await Html5Qrcode.getCameras();
+      let cameraId: string | undefined;
+
+      if (cameras.length > 0) {
+        // Prefer back camera
+        const backCamera = cameras.find(
+          c => c.label.toLowerCase().includes('back') ||
+               c.label.toLowerCase().includes('rear') ||
+               c.label.toLowerCase().includes('задн')
+        );
+        cameraId = backCamera?.id || cameras[cameras.length - 1].id;
+      }
+
+      const config = {
+        fps: 10,
+        qrbox: { width: 220, height: 220 },
+        aspectRatio: 1.0,
+        disableFlip: false,
+      };
+
+      if (cameraId) {
+        await scanner.start(cameraId, config, onScanSuccess, onScanFailure);
+      } else {
+        // Fallback: use facingMode
+        await scanner.start(
+          { facingMode: 'environment' },
+          config,
+          onScanSuccess,
+          onScanFailure,
+        );
+      }
+
+      setScannerActive(true);
+    } catch (err: any) {
+      console.error('[QR Scanner] Start error:', err);
+
+      if (err.toString().includes('NotAllowedError') || err.toString().includes('Permission')) {
+        setCameraError('Нет доступа к камере. Разрешите доступ в настройках Telegram.');
+      } else if (err.toString().includes('NotFoundError')) {
+        setCameraError('Камера не найдена на устройстве.');
+      } else if (err.toString().includes('NotReadableError')) {
+        setCameraError('Камера занята другим приложением.');
+      } else {
+        setCameraError('Не удалось запустить камеру. Используйте ручной ввод.');
+      }
+      setScannerActive(false);
+    }
+  }
+
+  function onScanSuccess(decodedText: string) {
+    // Multi-scan protection: lock after first successful scan
+    if (scanLockRef.current) return;
+    scanLockRef.current = true;
+
+    // Haptic feedback (Telegram Mini App)
+    try {
+      (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium');
+    } catch {}
+
+    stopScanner();
+    handleQrData(decodedText);
+  }
+
+  function onScanFailure(_errorMessage: string) {
+    // Silent — scanning continues
+  }
+
+  async function stopScanner() {
+    if (scannerRef.current) {
+      try {
+        await scannerRef.current.stop();
+        await scannerRef.current.clear();
+      } catch {}
+      scannerRef.current = null;
+    }
+    setScannerActive(false);
+  }
+
+  // Process scanned QR data
+  async function handleQrData(qrData: string) {
+    if (!qrData.trim()) return;
+    try {
+      const data = await api.post('/payment/preview', {
+        qrData,
+        payNetwork: 'TRON_USDT',
+      });
+      setPreview(data);
+      setTimer(data.expiresIn);
+      setStep('preview');
+    } catch (err: any) {
+      setError(err.message || 'Не удалось обработать QR-код');
+      setStep('error');
+    }
+  }
+
+  // Manual QR input submit
+  async function handleManualSubmit() {
+    if (!qrInput.trim()) return;
+    scanLockRef.current = true;
+    await handleQrData(qrInput);
+  }
 
   // Timer countdown
   useEffect(() => {
     if (step === 'preview' && timer > 0) {
-      timerRef.current = setTimeout(() => setTimer((t) => t - 1), 1000);
+      timerRef.current = setTimeout(() => setTimer(t => t - 1), 1000);
       return () => clearTimeout(timerRef.current);
     }
     if (step === 'preview' && timer === 0) {
@@ -60,9 +189,11 @@ export default function Pay() {
 
         if (data.status === 'COMPLETED') {
           setStep('success');
+          try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success'); } catch {}
           eventSource.close();
         } else if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(data.status)) {
           setError(data.failureReason || 'Платёж не прошёл');
+          try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('error'); } catch {}
           setStep('error');
           eventSource.close();
         }
@@ -70,7 +201,6 @@ export default function Pay() {
     };
 
     eventSource.onerror = () => {
-      // Fallback: poll manually
       eventSource.close();
       pollStatus(preview.paymentId);
     };
@@ -83,44 +213,22 @@ export default function Pay() {
       try {
         const status = await api.get(`/payment/${paymentId}/status`);
         setPaymentStatus(status.status);
-
-        if (status.status === 'COMPLETED') {
-          setStep('success');
-          return;
-        }
+        if (status.status === 'COMPLETED') { setStep('success'); return; }
         if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(status.status)) {
           setError(status.failureReason || 'Платёж не прошёл');
           setStep('error');
           return;
         }
       } catch {}
-      await new Promise((r) => setTimeout(r, 1000));
+      await new Promise(r => setTimeout(r, 1000));
     }
     setError('Превышено время ожидания');
     setStep('error');
   }
 
-  // Submit QR
-  async function handleQrSubmit() {
-    if (!qrInput.trim()) return;
-    try {
-      const data = await api.post('/payment/preview', {
-        qrData: qrInput,
-        payNetwork: 'TRON_USDT',
-      });
-      setPreview(data);
-      setTimer(data.expiresIn);
-      setStep('preview');
-    } catch (err: any) {
-      setError(err.message);
-      setStep('error');
-    }
-  }
-
   // Confirm payment
   const handleConfirm = useCallback(async () => {
     if (!preview || pin.length < 4) return;
-
     setStep('processing');
     try {
       await api.post('/payment/confirm', {
@@ -140,21 +248,30 @@ export default function Pay() {
     if (pin.length >= 6) return;
     const newPin = pin + digit;
     setPin(newPin);
+
+    // Haptic
+    try { (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred('light'); } catch {}
+
     if (newPin.length >= 4) {
-      // Auto-submit after 4 digits
-      setTimeout(() => {
-        setStep('processing');
-        // Will trigger confirm
-      }, 200);
+      setTimeout(() => setStep('processing'), 200);
     }
   }
 
-  // Auto-confirm when pin ready and step changes to processing
   useEffect(() => {
     if (step === 'processing' && pin.length >= 4 && preview) {
       handleConfirm();
     }
   }, [step]);
+
+  // Reset for retry
+  function handleRetry() {
+    setStep('scan');
+    setError('');
+    setPin('');
+    setCameraError('');
+    scanLockRef.current = false;
+    idempotencyKeyRef.current = uuid();
+  }
 
   return (
     <div className="page pay">
@@ -162,18 +279,42 @@ export default function Pay() {
       {step === 'scan' && (
         <div className="scan-screen">
           <h1>Оплатить по QR</h1>
-          <div className="qr-scanner-placeholder">
-            <div className="scanner-frame">📷</div>
-            <p>Наведите камеру на QR-код кассы</p>
+
+          {/* Camera viewport */}
+          <div className="qr-scanner-wrap">
+            <div id="qr-reader" ref={videoRef} className="qr-reader-container" />
+
+            {!scannerActive && !cameraError && (
+              <div className="scanner-loading">
+                <div className="spinner">📷</div>
+                <p>Запуск камеры...</p>
+              </div>
+            )}
+
+            {cameraError && (
+              <div className="scanner-error">
+                <div style={{ fontSize: 48, marginBottom: 12 }}>📵</div>
+                <p>{cameraError}</p>
+              </div>
+            )}
           </div>
-          {/* Dev: manual QR input */}
-          <div className="dev-input">
-            <input
-              value={qrInput}
-              onChange={(e) => setQrInput(e.target.value)}
-              placeholder="QR data (dev mode)"
-            />
-            <button onClick={handleQrSubmit}>→</button>
+
+          {scannerActive && (
+            <p className="scan-hint">Наведите камеру на QR-код кассы</p>
+          )}
+
+          {/* Manual input fallback */}
+          <div className="manual-input-section">
+            <p className="manual-label">или введите данные вручную</p>
+            <div className="dev-input">
+              <input
+                value={qrInput}
+                onChange={e => setQrInput(e.target.value)}
+                placeholder="Вставьте содержимое QR"
+                onKeyDown={e => e.key === 'Enter' && handleManualSubmit()}
+              />
+              <button onClick={handleManualSubmit}>→</button>
+            </div>
           </div>
         </div>
       )}
@@ -213,9 +354,7 @@ export default function Pay() {
           <button className="pay-btn" onClick={() => { setPin(''); setStep('pin'); }}>
             Оплатить 💳
           </button>
-          <button className="cancel-btn" onClick={() => navigate('/')}>
-            Отмена
-          </button>
+          <button className="cancel-btn" onClick={() => navigate('/')}>Отмена</button>
         </div>
       )}
 
@@ -227,12 +366,12 @@ export default function Pay() {
             {preview?.fiatAmount?.toLocaleString('ru-RU')} ₽ → {preview?.recipient}
           </p>
           <div className="pin-dots">
-            {[0, 1, 2, 3].map((i) => (
+            {[0, 1, 2, 3].map(i => (
               <div key={i} className={`pin-dot ${pin.length > i ? 'filled' : ''}`} />
             ))}
           </div>
           <div className="pin-pad">
-            {['1','2','3','4','5','6','7','8','9','','0','⌫'].map((key) => (
+            {['1','2','3','4','5','6','7','8','9','','0','⌫'].map(key => (
               <button
                 key={key}
                 className="pin-key"
@@ -263,14 +402,10 @@ export default function Pay() {
         <div className="success-screen">
           <div className="success-icon">✅</div>
           <h2>Оплата прошла!</h2>
-          <div className="success-amount">
-            {preview.fiatAmount.toLocaleString('ru-RU')} ₽
-          </div>
+          <div className="success-amount">{preview.fiatAmount.toLocaleString('ru-RU')} ₽</div>
           <p>{preview.totalCrypto} USDT списано</p>
           <p className="success-recipient">{preview.recipient}</p>
-          <button className="pay-btn" onClick={() => navigate('/')}>
-            На главную 🏠
-          </button>
+          <button className="pay-btn" onClick={() => navigate('/')}>На главную 🏠</button>
         </div>
       )}
 
@@ -280,12 +415,8 @@ export default function Pay() {
           <div className="error-icon">❌</div>
           <h2>Ошибка</h2>
           <p className="error-text">{error}</p>
-          <button className="pay-btn" onClick={() => { setStep('scan'); setError(''); setPin(''); idempotencyKeyRef.current = uuid(); }}>
-            Попробовать снова
-          </button>
-          <button className="cancel-btn" onClick={() => navigate('/')}>
-            На главную
-          </button>
+          <button className="pay-btn" onClick={handleRetry}>Попробовать снова</button>
+          <button className="cancel-btn" onClick={() => navigate('/')}>На главную</button>
         </div>
       )}
     </div>

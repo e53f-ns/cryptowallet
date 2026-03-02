@@ -10,11 +10,12 @@
   },
   "dependencies": {
     "@tma.js/sdk": "^2.0.0",
+    "html5-qrcode": "^2.3.8",
+    "qr-code-styling": "^1.6.0",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
     "react-router-dom": "^6.22.0",
-    "zustand": "^4.5.0",
-    "qr-code-styling": "^1.6.0"
+    "zustand": "^4.5.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.0",

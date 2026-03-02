@@ -57,6 +57,7 @@ model Wallet {
   user      User     @relation(fields: [userId], references: [id])
   network   Network
   address   String   @unique
+  metadata  Json?
   createdAt DateTime @default(now())
 
   ledgerEntries LedgerEntry[]

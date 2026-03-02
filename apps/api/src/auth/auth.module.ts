@@ -8,6 +8,7 @@ import { TelegramService } from './telegram.service';
 import { JwtStrategy } from './jwt.strategy';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
+import { WalletModule } from '../wallet/wallet.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { RedisService } from '../common/redis.service';
       secret: process.env.JWT_SECRET || 'dev-secret-change-in-production',
       signOptions: { expiresIn: process.env.JWT_EXPIRES_IN || '15m' },
     }),
+    WalletModule,
   ],
   controllers: [AuthController],
   providers: [

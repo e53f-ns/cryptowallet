@@ -1,14 +1,18 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../common/prisma.service';
 import { TelegramService } from './telegram.service';
+import { WalletService } from '../wallet/wallet.service';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly telegram: TelegramService,
+    private readonly wallet: WalletService,
   ) {}
 
   async authenticateTelegram(initData: string) {
@@ -39,6 +43,12 @@ export class AuthService {
           dailyReset: new Date(),
           monthlyReset: new Date(),
         },
+      });
+
+      // Генерируем адреса кошельков (TRON_USDT + TON)
+      // Выполняется асинхронно, не блокирует auth response
+      this.wallet.initializeWallets(user.id).catch(err => {
+        this.logger.error(`Failed to initialize wallets for ${user.id}: ${err.message}`);
       });
     }
 

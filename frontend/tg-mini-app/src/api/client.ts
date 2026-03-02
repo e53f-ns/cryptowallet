@@ -38,8 +38,9 @@ class ApiClient {
     return this.request(path);
   }
 
-  async post(path: string, body?: any) {
+  async post(path: string, body?: any, options: RequestInit = {}) {
     return this.request(path, {
+      ...options,
       method: 'POST',
       body: body ? JSON.stringify(body) : undefined,
     });

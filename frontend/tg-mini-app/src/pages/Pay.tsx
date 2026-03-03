@@ -34,19 +34,37 @@ export default function Pay() {
   const [qrInput, setQrInput] = useState('');
   const [scannerActive, setScannerActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
+  const [cameraRequested, setCameraRequested] = useState(false);
   const scannerRef = useRef<any>(null);
   const scanLockRef = useRef(false);
   const videoRef = useRef<HTMLDivElement>(null);
 
-  // Start camera scanner
+  // Start camera scanner only by explicit user action (important for iOS WebView)
   useEffect(() => {
     if (step !== 'scan') {
       void stopScanner();
       return;
     }
-    void startScanner();
+    if (cameraRequested) {
+      void startScanner();
+    }
     return () => { void stopScanner(); };
-  }, [step]);
+  }, [step, cameraRequested]);
+
+  // Extra stop guards on lifecycle events
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) void stopScanner();
+    };
+    const onBeforeUnload = () => { void stopScanner(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      void stopScanner();
+    };
+  }, []);
 
   async function startScanner() {
     if (scannerRef.current) return;
@@ -269,6 +287,7 @@ export default function Pay() {
     setError('');
     setPin('');
     setCameraError('');
+    setCameraRequested(false);
     scanLockRef.current = false;
     idempotencyKeyRef.current = uuid();
   }
@@ -284,7 +303,22 @@ export default function Pay() {
           <div className="qr-scanner-wrap">
             <div id="qr-reader" ref={videoRef} className="qr-reader-container" />
 
-            {!scannerActive && !cameraError && (
+            <div className="scanner-overlay" aria-hidden="true">
+              <div className="scanner-frame">
+                <div className="scan-line" />
+              </div>
+            </div>
+
+            {!cameraRequested && (
+              <div className="scanner-loading">
+                <button className="start-camera-btn" onClick={() => setCameraRequested(true)}>
+                  Включить камеру
+                </button>
+                <p>Запуск по кнопке для совместимости с iOS Telegram</p>
+              </div>
+            )}
+
+            {cameraRequested && !scannerActive && !cameraError && (
               <div className="scanner-loading">
                 <div className="spinner">📷</div>
                 <p>Запуск камеры...</p>
@@ -295,6 +329,9 @@ export default function Pay() {
               <div className="scanner-error">
                 <div style={{ fontSize: 48, marginBottom: 12 }}>📵</div>
                 <p>{cameraError}</p>
+                <button className="start-camera-btn" onClick={() => { setCameraError(''); setCameraRequested(true); }}>
+                  Попробовать ещё раз
+                </button>
               </div>
             )}
           </div>

@@ -84,8 +84,11 @@ export class WalletService {
       keyName = generated.keyName;
       this.logger.log(`Generated Vault-backed ${networkEnum} address for user ${userId}: ${address}`);
     } else {
-      // Dev/test: Generate deterministic testnet address
-      // Deterministic: same user+network always gets same address (no randomness)
+      if ((process.env.NODE_ENV || 'development') === 'production') {
+        throw new Error('Vault unavailable: address generation is forbidden in production');
+      }
+
+      // Dev/test fallback only
       const crypto = require('crypto');
       const seed = crypto.createHash('sha256')
         .update(`${userId}:${networkEnum}:${process.env.JWT_SECRET || 'dev'}`)
@@ -107,7 +110,6 @@ export class WalletService {
           userId,
           network: networkEnum,
           address,
-          metadata: keyName ? { vaultKeyName: keyName } : { mode: 'dev' },
         },
         update: {}, // If exists, don't change anything
       });
@@ -121,7 +123,7 @@ export class WalletService {
 
     // Create DepositWatch for monitoring
     await this.prisma.depositWatch.upsert({
-      where: { walletId: wallet.id },
+      where: { network_address: { network: networkEnum, address: wallet.address } },
       create: {
         userId,
         walletId: wallet.id,

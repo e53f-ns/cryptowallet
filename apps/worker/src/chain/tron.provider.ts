@@ -43,6 +43,9 @@ export class TronProvider {
     networkName: TronNetwork = (process.env.TRON_NETWORK as TronNetwork) || 'testnet',
     apiKey: string = process.env.TRONGRID_API_KEY || '',
   ) {
+    if (networkName === 'mainnet' && process.env.MAINNET_ENABLED !== 'true') {
+      throw new Error('TRON mainnet requires MAINNET_ENABLED=true');
+    }
     this.network = NETWORKS[networkName];
     this.apiKey = apiKey;
     console.log(`[TRON] Initialized on ${networkName} (${this.network.api})`);

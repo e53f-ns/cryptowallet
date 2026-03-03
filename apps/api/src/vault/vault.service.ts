@@ -60,7 +60,12 @@ export class VaultService implements OnModuleInit {
       this.initialized = true;
       this.logger.log('Vault connected and engines ready');
     } catch (err) {
-      this.logger.warn(`Vault not available: ${(err as Error).message}. Running in DEGRADED mode (no key operations).`);
+      const msg = `Vault not available: ${(err as Error).message}`;
+      if ((process.env.NODE_ENV || 'development') === 'production') {
+        this.logger.error(`${msg}. FAIL-FAST in production.`);
+        throw new Error('Vault is required in production');
+      }
+      this.logger.warn(`${msg}. Running in DEGRADED mode (dev only).`);
       this.initialized = false;
     }
   }

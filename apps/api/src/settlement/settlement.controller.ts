@@ -73,7 +73,7 @@ export class SettlementController {
 
       // 3. Deduplication (Redis SETNX)
       const dedupeKey = `webhook:${webhookId}`;
-      const isNew = await redis.set(dedupeKey, '1', 'NX', 'EX', 86400); // 24h TTL
+      const isNew = await redis.set(dedupeKey, '1', 'EX', 86400, 'NX'); // 24h TTL
       if (!isNew) {
         this.logger.log(`[Webhook] Duplicate ignored: ${webhookId}`);
         await this.auditWebhook(webhookId, 'DUPLICATE', null, req.body);
@@ -113,7 +113,7 @@ export class SettlementController {
     const webhookId = `kyc_${Date.now()}`;
     const dedupeKey = `webhook:kyc:${req.body?.externalUserId}:${req.body?.reviewStatus}`;
 
-    const isNew = await redis.set(dedupeKey, '1', 'NX', 'EX', 86400);
+    const isNew = await redis.set(dedupeKey, '1', 'EX', 86400, 'NX');
     if (!isNew) {
       return res.status(HttpStatus.OK).json({ status: 'duplicate' });
     }

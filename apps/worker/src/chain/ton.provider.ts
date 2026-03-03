@@ -39,6 +39,9 @@ export class TonProvider {
     networkName: TonNetwork = (process.env.TON_NETWORK as TonNetwork) || 'testnet',
     apiKey: string = process.env.TONCENTER_API_KEY || '',
   ) {
+    if (networkName === 'mainnet' && process.env.MAINNET_ENABLED !== 'true') {
+      throw new Error('TON mainnet requires MAINNET_ENABLED=true');
+    }
     this.network = NETWORKS[networkName];
     this.apiKey = apiKey;
     console.log(`[TON] Initialized on ${networkName} (${this.network.api})`);

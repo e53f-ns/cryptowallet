@@ -27,6 +27,200 @@ const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localho
 export class AdminController {
   private readonly logger = new Logger(AdminController.name);
 
+  // ============ RECONCILIATION REPORT ============
+
+  @Get('reconciliation/report')
+  @ApiOperation({ summary: 'Reconciliation report: on-chain ↔ ledger ↔ payouts' })
+  async reconciliationReport() {
+    const driftThreshold = Number(process.env.RECONCILE_DRIFT_THRESHOLD || '0.01');
+
+    const [allDeposits, allPayments, ledgerCredits, paymentLedgerRefs, poolEntries] = await Promise.all([
+      prisma.transaction.findMany({
+        where: { type: 'DEPOSIT' },
+        select: { id: true, txHash: true, metadata: true },
+      }),
+      prisma.transaction.findMany({
+        where: { type: 'PAYMENT_QR' },
+        select: { id: true, status: true, fiatAmount: true, metadata: true },
+      }),
+      prisma.ledgerEntry.findMany({
+        where: { type: 'CREDIT', txHash: { not: null } },
+        select: { id: true, txHash: true, reference: true, metadata: true },
+      }),
+      prisma.ledgerEntry.findMany({
+        where: {
+          OR: [
+            { reference: { startsWith: 'hold:' } },
+            { reference: { startsWith: 'settle:' } },
+            { reference: { startsWith: 'release:' } },
+          ],
+        },
+        select: { reference: true },
+      }),
+      prisma.ledgerEntry.findMany({
+        where: { reference: { startsWith: 'pool:' } },
+        select: { type: true, amount: true, metadata: true, reference: true },
+      }),
+    ]);
+
+    const mismatches: Array<{
+      entityId: string;
+      type: string;
+      expected: string;
+      actual: string;
+      traceId: string | null;
+    }> = [];
+
+    // 1) on-chain deposits ↔ ledger credits by txHash
+    const depositsWithHash = allDeposits.filter((d) => !!d.txHash);
+    const depByHash = new Map(depositsWithHash.map((d) => [d.txHash as string, d]));
+    const ledByHash = new Map(ledgerCredits.filter((l) => !!l.txHash).map((l) => [l.txHash as string, l]));
+
+    for (const dep of depositsWithHash) {
+      if (!ledByHash.has(dep.txHash as string)) {
+        mismatches.push({
+          entityId: dep.id,
+          type: 'DEPOSIT_LEDGER_MISSING',
+          expected: `ledger credit for txHash=${dep.txHash}`,
+          actual: 'not found',
+          traceId: ((dep.metadata as any)?.traceId as string) || null,
+        });
+      }
+    }
+
+    for (const led of ledgerCredits) {
+      if (!led.txHash) continue;
+      if (!depByHash.has(led.txHash)) {
+        mismatches.push({
+          entityId: led.id,
+          type: 'LEDGER_DEPOSIT_MISSING',
+          expected: `deposit tx for txHash=${led.txHash}`,
+          actual: `ledger credit exists (${led.reference})`,
+          traceId: ((led.metadata as any)?.traceId as string) || null,
+        });
+      }
+    }
+
+    // 2) payments ↔ settlement status by paymentId/payoutRef
+    const holdSet = new Set(paymentLedgerRefs.filter(r => r.reference.startsWith('hold:')).map(r => r.reference.replace('hold:', '')));
+    const settleSet = new Set(paymentLedgerRefs.filter(r => r.reference.startsWith('settle:')).map(r => r.reference.replace('settle:', '')));
+    const releaseSet = new Set(paymentLedgerRefs.filter(r => r.reference.startsWith('release:')).map(r => r.reference.replace('release:', '')));
+
+    for (const payment of allPayments) {
+      const md: any = payment.metadata || {};
+      const traceId: string | null = md.traceId || null;
+      const payoutRef = md.providerTxId || md.fiatTxId || null;
+
+      const hasHold = holdSet.has(payment.id);
+      const hasSettle = settleSet.has(payment.id);
+      const hasRelease = releaseSet.has(payment.id);
+
+      if (payment.status === 'COMPLETED' && (!hasSettle || !payoutRef)) {
+        mismatches.push({
+          entityId: payment.id,
+          type: 'PAYMENT_SETTLEMENT_INCOMPLETE',
+          expected: 'COMPLETED requires settle entry + payoutRef',
+          actual: `settle=${hasSettle}, payoutRef=${Boolean(payoutRef)}`,
+          traceId,
+        });
+      }
+
+      if ((payment.status === 'FAILED' || payment.status === 'CANCELLED') && hasHold && !hasRelease) {
+        mismatches.push({
+          entityId: payment.id,
+          type: 'PAYMENT_RELEASE_MISSING',
+          expected: `${payment.status} with HOLD requires RELEASE`,
+          actual: `hold=${hasHold}, release=${hasRelease}`,
+          traceId,
+        });
+      }
+
+      if ((payment.status === 'DEBIT_RESERVED' || payment.status === 'PROCESSING') && !hasHold) {
+        mismatches.push({
+          entityId: payment.id,
+          type: 'PAYMENT_HOLD_MISSING',
+          expected: `${payment.status} requires HOLD`,
+          actual: 'HOLD not found',
+          traceId,
+        });
+      }
+    }
+
+    // 3) pool movements ↔ payouts sum
+    const payouts = allPayments.filter((p) => {
+      const md: any = p.metadata || {};
+      return Boolean(md.providerTxId || md.fiatTxId);
+    });
+    const payoutsSum = payouts.reduce((acc, p) => acc + Number(p.fiatAmount || 0), 0);
+
+    let poolComparison: any = {
+      status: 'N/A',
+      reason: 'pool movements are not tracked in ledger (reference startsWith pool:)',
+    };
+
+    if (poolEntries.length > 0) {
+      const poolDebit = poolEntries
+        .filter((e) => e.type === 'DEBIT')
+        .reduce((acc, e) => acc + Number(e.amount || 0), 0);
+      const poolDrift = Math.abs(poolDebit - payoutsSum);
+      poolComparison = {
+        status: 'CHECKED',
+        poolDebit,
+        payoutsSum,
+        drift: poolDrift,
+      };
+
+      if (poolDrift > 0) {
+        mismatches.push({
+          entityId: 'pool',
+          type: 'POOL_PAYOUT_DRIFT',
+          expected: `pool debit ~= payouts sum (${payoutsSum.toFixed(2)})`,
+          actual: `pool debit=${poolDebit.toFixed(2)}`,
+          traceId: null,
+        });
+      }
+    }
+
+    const checkedEntities = depositsWithHash.length + allPayments.length + (poolEntries.length > 0 ? 1 : 0);
+    const driftRatio = checkedEntities > 0 ? mismatches.length / checkedEntities : 0;
+    const driftExceeded = driftRatio > driftThreshold;
+
+    const traceIds = Array.from(new Set(mismatches.map(m => m.traceId).filter(Boolean))) as string[];
+    if (driftExceeded) {
+      this.logger.error(
+        `ALERT_RECONCILIATION_DRIFT mismatches=${mismatches.length} checked=${checkedEntities} ratio=${driftRatio.toFixed(6)} threshold=${driftThreshold} traceIds=${traceIds.join(',')}`,
+      );
+    }
+
+    return {
+      generatedAt: new Date().toISOString(),
+      threshold: driftThreshold,
+      drift: {
+        mismatches: mismatches.length,
+        checkedEntities,
+        ratio: driftRatio,
+        exceeded: driftExceeded,
+      },
+      totals: {
+        deposits: allDeposits.length,
+        payments: allPayments.length,
+        payouts: payouts.length,
+      },
+      checks: {
+        depositsVsLedger: {
+          comparedDeposits: depositsWithHash.length,
+          comparedLedgerCredits: ledgerCredits.length,
+        },
+        paymentsVsSettlement: {
+          comparedPayments: allPayments.length,
+        },
+        poolVsPayouts: poolComparison,
+      },
+      mismatchList: mismatches,
+      traceIds,
+    };
+  }
+
   // ============ PAYMENT LIST ============
 
   @Get('payments')

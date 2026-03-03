@@ -44,8 +44,10 @@ export class SettlementController {
     const startTime = Date.now();
     const webhookId = req.headers['x-webhook-id'] as string || `wh_${Date.now()}`;
     const timestamp = req.headers['x-webhook-timestamp'] as string;
+    const traceId = (req.headers['x-trace-id'] as string) || `wh-${webhookId}`;
 
-    this.logger.log(`[Webhook] Received: ${webhookId}`);
+    res.setHeader('x-trace-id', traceId);
+    this.logger.log(`[Webhook][trace:${traceId}] Received: ${webhookId}`);
 
     try {
       // 1. Replay protection
@@ -90,7 +92,7 @@ export class SettlementController {
       }
 
       // 5. Process
-      await this.processWebhookPayload(payload, webhookId);
+      await this.processWebhookPayload(payload, webhookId, traceId);
 
       await this.auditWebhook(webhookId, 'PROCESSED', null, req.body, payload);
       this.logger.log(`[Webhook] Processed: ${webhookId} → ${payload.status} (${Date.now() - startTime}ms)`);
@@ -136,7 +138,7 @@ export class SettlementController {
 
   // ============ PRIVATE ============
 
-  private async processWebhookPayload(payload: WebhookPayload, webhookId: string) {
+  private async processWebhookPayload(payload: WebhookPayload, webhookId: string, traceId: string) {
     // Find our transaction by providerTxId
     const transaction = await prisma.transaction.findFirst({
       where: {
@@ -164,6 +166,7 @@ export class SettlementController {
           metadata: {
             ...(transaction.metadata as any || {}),
             webhookId,
+            traceId,
             completedAt: payload.completedAt?.toISOString() || new Date().toISOString(),
             providerFee: payload.fee,
           },
@@ -194,6 +197,7 @@ export class SettlementController {
               subtype: 'SETTLE',
               providerTxId: payload.providerTxId,
               webhookId,
+              traceId,
             },
           },
         }).catch(() => {}); // Idempotent
@@ -204,11 +208,11 @@ export class SettlementController {
 
     } else if (payload.status === PayoutStatus.FAILED) {
       // Reverse the hold
-      await this.reverseViaWebhook(transaction, payload, webhookId);
+      await this.reverseViaWebhook(transaction, payload, webhookId, traceId);
     }
   }
 
-  private async reverseViaWebhook(transaction: any, payload: WebhookPayload, webhookId: string) {
+  private async reverseViaWebhook(transaction: any, payload: WebhookPayload, webhookId: string, traceId: string) {
     const holdEntry = await prisma.ledgerEntry.findFirst({
       where: { reference: `hold:${transaction.id}` },
     });
@@ -232,6 +236,7 @@ export class SettlementController {
             subtype: 'RELEASE',
             reason: payload.errorMessage || 'Provider failure',
             webhookId,
+            traceId,
           },
         },
       }).catch(() => {});
@@ -244,6 +249,7 @@ export class SettlementController {
         metadata: {
           ...(transaction.metadata as any || {}),
           webhookId,
+          traceId,
           failureReason: payload.errorMessage,
           errorCode: payload.errorCode,
         },

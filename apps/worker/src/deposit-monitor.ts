@@ -57,6 +57,7 @@ async function processTronDeposit(
   tx: TronDeposit,
 ) {
   const reference = `deposit:tron:${tx.txHash}`;
+  const traceId = `dep-tron-${tx.txHash.slice(0, 12)}`;
 
   // Idempotency: check if already processed
   const existing = await prisma.ledgerEntry.findFirst({
@@ -70,7 +71,7 @@ async function processTronDeposit(
 
   if (!tracked) {
     // New transaction — start tracking
-    console.log(`[TRON] New deposit detected: ${tx.txHash} | ${tx.amount} USDT → ${watch.address}`);
+    console.log(`[TRON][trace:${traceId}] New deposit detected: ${tx.txHash} | ${tx.amount} USDT → ${watch.address}`);
 
     await redis.set(confirmKey, JSON.stringify({
       txHash: tx.txHash,
@@ -91,7 +92,7 @@ async function processTronDeposit(
         network: 'TRON_USDT',
         amount: tx.amount,
         txHash: tx.txHash,
-        metadata: { from: tx.from, confirmations: 0 },
+        metadata: { from: tx.from, confirmations: 0, traceId },
       },
     }).catch(() => {}); // Ignore if duplicate txHash
   }
@@ -99,7 +100,7 @@ async function processTronDeposit(
   // Check confirmations
   const { confirmed, confirmations } = await tron.isConfirmed(tx.txHash);
 
-  console.log(`[TRON] ${tx.txHash}: ${confirmations}/${tron.config.confirmations} confirmations`);
+  console.log(`[TRON][trace:${traceId}] ${tx.txHash}: ${confirmations}/${tron.config.confirmations} confirmations`);
 
   if (confirmed) {
     // Credit the balance!
@@ -111,6 +112,7 @@ async function processTronDeposit(
       network: 'TRON_USDT',
       from: tx.from,
       reference,
+      traceId,
     });
 
     await redis.del(confirmKey);
@@ -165,6 +167,7 @@ async function processTonDeposit(
   tx: TonDeposit,
 ) {
   const reference = `deposit:ton:${tx.lt}`;
+  const traceId = `dep-ton-${String(tx.lt).slice(0, 12)}`;
 
   // Idempotency
   const existing = await prisma.ledgerEntry.findFirst({
@@ -172,7 +175,7 @@ async function processTonDeposit(
   });
   if (existing) return;
 
-  console.log(`[TON] Deposit: ${tx.amount} TON → ${watch.address} (lt: ${tx.lt})`);
+  console.log(`[TON][trace:${traceId}] Deposit: ${tx.amount} TON → ${watch.address} (lt: ${tx.lt})`);
 
   // TON: 1 confirmation is enough
   await creditDeposit({
@@ -183,6 +186,7 @@ async function processTonDeposit(
     network: 'TON',
     from: tx.from,
     reference,
+    traceId,
   });
 }
 
@@ -196,6 +200,7 @@ async function creditDeposit(params: {
   network: string;
   from: string;
   reference: string;
+  traceId?: string;
 }) {
   try {
     await prisma.$transaction(async (tx) => {
@@ -223,6 +228,7 @@ async function creditDeposit(params: {
             txHash: params.txHash,
             from: params.from,
             network: params.network,
+            traceId: params.traceId,
           },
         },
       });

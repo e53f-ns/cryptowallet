@@ -34,6 +34,7 @@ export class PaymentController {
       req.user.id,
       body.qrData,
       body.payNetwork,
+      req.traceId,
     );
   }
 
@@ -54,6 +55,7 @@ export class PaymentController {
       body.paymentId,
       body.pin,
       idempotencyKey,
+      req.traceId,
     );
   }
 

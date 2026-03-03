@@ -31,7 +31,7 @@ export class PaymentService {
 
   // ==================== PREVIEW ====================
 
-  async createPreview(userId: string, qrData: string, payNetwork: string) {
+  async createPreview(userId: string, qrData: string, payNetwork: string, traceId?: string) {
     // 1. Parse QR
     const parsed = this.qrParser.parse(qrData);
     if (!parsed.isValid || !parsed.amount) {
@@ -90,6 +90,7 @@ export class PaymentService {
         metadata: {
           spread: feePercent,
           rateSources: 'aggregated',
+          traceId,
         },
       },
     });
@@ -106,6 +107,7 @@ export class PaymentService {
         totalFiat,
         walletId: wallet.id,
         lockedAt: Date.now(),
+        traceId,
       }),
       RATE_LOCK_TTL,
     );
@@ -123,6 +125,7 @@ export class PaymentService {
       recipient: parsed.recipient,
       expiresAt: new Date(Date.now() + RATE_LOCK_TTL * 1000).toISOString(),
       expiresIn: RATE_LOCK_TTL,
+      traceId,
     };
   }
 
@@ -133,6 +136,7 @@ export class PaymentService {
     paymentId: string,
     pin: string,
     idempotencyKey: string,
+    traceId?: string,
   ) {
     // 1. Idempotency check
     const idemKey = `idem:${idempotencyKey}`;
@@ -147,6 +151,7 @@ export class PaymentService {
           paymentId,
           status: existing.status,
           message: 'Платёж уже обрабатывается',
+          traceId: (existing.metadata as any)?.traceId || traceId,
         };
       }
       throw new ConflictException('Платёж уже обрабатывается');
@@ -190,11 +195,12 @@ export class PaymentService {
           paymentId,
           fiatAmount: rateLock.fiatAmount,
           rate: rateLock.rate,
+          traceId: rateLock.traceId || traceId,
         },
       });
 
       if (holdResult.isDuplicate) {
-        return { paymentId, status: 'DEBIT_RESERVED', message: 'Уже зарезервировано' };
+        return { paymentId, status: 'DEBIT_RESERVED', message: 'Уже зарезервировано', traceId: rateLock.traceId || traceId };
       }
 
       // 8. Update payment status
@@ -214,6 +220,7 @@ export class PaymentService {
           rate: rateLock.rate,
           enqueuedAt: Date.now(),
           retryCount: 0,
+          traceId: rateLock.traceId || traceId,
         }),
         HOLD_TTL + 300, // keep longer than hold for settlement retries
       );
@@ -225,6 +232,7 @@ export class PaymentService {
         paymentId,
         status: 'DEBIT_RESERVED',
         estimatedCompletion: 5,
+        traceId: rateLock.traceId || traceId,
       };
     } catch (error) {
       // Release user lock on error
@@ -251,6 +259,7 @@ export class PaymentService {
       settledAt: tx.status === 'COMPLETED' ? tx.updatedAt?.toISOString() : null,
       failureReason: tx.status === 'FAILED' ? (tx.metadata as any)?.failureReason : null,
       txHash: tx.txHash,
+      traceId: (tx.metadata as any)?.traceId,
     };
   }
 

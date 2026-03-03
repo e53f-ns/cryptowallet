@@ -115,7 +115,10 @@ interface SettlementJob {
   rate: number;
   enqueuedAt: number;
   retryCount: number;
+  traceId?: string;
 }
+
+const tlog = (traceId: string | undefined, msg: string) => `[Settlement][trace:${traceId || 'n/a'}] ${msg}`;
 
 async function processSettlement(paymentId: string) {
   // Health check: Redis must be alive
@@ -142,22 +145,22 @@ async function processSettlement(paymentId: string) {
 
     // Idempotency: skip if already terminal
     if (['COMPLETED', 'CANCELLED', 'FAILED'].includes(payment.status)) {
-      console.log(`[Settlement] ${paymentId} already in terminal state: ${payment.status}`);
+      console.log(tlog(job.traceId, `${paymentId} already in terminal state: ${payment.status}`));
       await cleanup(job);
       return;
     }
 
     // Reject if not in expected state
     if (!['DEBIT_RESERVED', 'PROCESSING'].includes(payment.status)) {
-      console.log(`[Settlement] ${paymentId} in unexpected state: ${payment.status}`);
+      console.log(tlog(job.traceId, `${paymentId} in unexpected state: ${payment.status}`));
       return;
     }
 
     // Pool check BEFORE any fiat operation
     const poolOk = await checkPoolSufficient(job.fiatAmount);
     if (!poolOk) {
-      console.log(`[Settlement] Pool insufficient for ${paymentId}. Reversing.`);
-      await reversePayment(paymentId, job.userId, job.cryptoAmount, job.fiatAmount, 'Fiat pool insufficient');
+      console.log(tlog(job.traceId, `Pool insufficient for ${paymentId}. Reversing.`));
+      await reversePayment(paymentId, job.userId, job.cryptoAmount, job.fiatAmount, 'Fiat pool insufficient', job.traceId);
       return;
     }
 
@@ -225,13 +228,13 @@ async function settleSuccess(paymentId: string, job: SettlementJob, fiatTxId: st
   });
 
   await cleanup(job);
-  console.log(`[Settlement] ✅ ${paymentId} settled. Fiat: ${job.fiatAmount} RUB → ${job.recipient}`);
+  console.log(tlog(job.traceId, `✅ ${paymentId} settled. Fiat: ${job.fiatAmount} RUB → ${job.recipient}`));
 }
 
 // ============ PENDING FIAT (callback not yet received) ============
 
 async function handlePendingFiat(paymentId: string, job: SettlementJob, fiatTxId: string) {
-  console.log(`[Settlement] ⏳ ${paymentId} fiat sent, waiting for confirmation...`);
+  console.log(tlog(job.traceId, `⏳ ${paymentId} fiat sent, waiting for confirmation...`));
 
   let attempts = 0;
   const pollKey = `fiat_poll:${paymentId}`;
@@ -249,12 +252,12 @@ async function handleFiatFailure(paymentId: string, job: SettlementJob, error: s
     await redis.set(`settlement:${paymentId}`, JSON.stringify(job), 'EX', 600);
 
     const backoff = RETRY_BACKOFF[job.retryCount - 1] || 8000;
-    console.log(`[Settlement] ⚠️ ${paymentId} retry ${job.retryCount}/${MAX_RETRIES} in ${backoff}ms. Error: ${error}`);
+    console.log(tlog(job.traceId, `⚠️ ${paymentId} retry ${job.retryCount}/${MAX_RETRIES} in ${backoff}ms. Error: ${error}`));
 
     setTimeout(() => redis.lpush('queue:settlement', paymentId).catch(() => {}), backoff);
   } else {
-    console.log(`[Settlement] ❌ ${paymentId} max retries exceeded. Reversing.`);
-    await reversePayment(paymentId, job.userId, job.cryptoAmount, job.fiatAmount, `Max retries: ${error}`);
+    console.log(tlog(job.traceId, `❌ ${paymentId} max retries exceeded. Reversing.`));
+    await reversePayment(paymentId, job.userId, job.cryptoAmount, job.fiatAmount, `Max retries: ${error}`, job.traceId);
   }
 }
 
@@ -266,6 +269,7 @@ async function reversePayment(
   cryptoAmount: number,
   fiatAmount: number,
   reason: string,
+  traceId?: string,
 ) {
   try {
     await prisma.$transaction(async (tx) => {
@@ -323,9 +327,9 @@ async function reversePayment(
     await redis.del(`payment_lock:${userId}`).catch(() => {});
     await redis.del(`settlement:${paymentId}`).catch(() => {});
 
-    console.log(`[Settlement] 🔄 ${paymentId} REVERSED. Reason: ${reason}`);
+    console.log(tlog(traceId, `🔄 ${paymentId} REVERSED. Reason: ${reason}`));
   } catch (err) {
-    console.error(`[Settlement] CRITICAL: Failed to reverse ${paymentId}:`, err);
+    console.error(tlog(traceId, `CRITICAL: Failed to reverse ${paymentId}:`), err);
     // Tag for manual review
     await prisma.transaction.update({
       where: { id: paymentId },

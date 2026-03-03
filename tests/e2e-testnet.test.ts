@@ -43,13 +43,30 @@ function assert(cond: boolean, msg: string) { if (!cond) throw new Error(msg); }
 const TEST_PREFIX = `e2e_${Date.now()}_`;
 let userSeq = 0;
 
-function makeUser() {
+async function makeUser() {
   userSeq++;
-  return {
-    id: `${TEST_PREFIX}user_${userSeq}`,
-    walletId: `${TEST_PREFIX}wallet_${userSeq}`,
-    address: `T${TEST_PREFIX}${userSeq}testaddr`,
-  };
+  const id = `${TEST_PREFIX}user_${userSeq}`;
+  const walletId = `${TEST_PREFIX}wallet_${userSeq}`;
+  const address = `T${TEST_PREFIX}${userSeq}testaddr`;
+
+  await prisma.user.create({
+    data: {
+      id,
+      telegramId: `${TEST_PREFIX}tg_${userSeq}`,
+      limits: { create: { dailyReset: new Date(), monthlyReset: new Date() } },
+    },
+  });
+
+  await prisma.wallet.create({
+    data: {
+      id: walletId,
+      userId: id,
+      network: 'TRON_USDT',
+      address,
+    },
+  });
+
+  return { id, walletId, address };
 }
 
 async function createLedgerEntry(
@@ -107,7 +124,7 @@ async function run() {
   // ---- Scenario 1: Happy path deposit → payment → settle ----
 
   await test('E2E: Deposit → Payment → Settle (happy path)', async () => {
-    const u = makeUser();
+    const u = await makeUser();
 
     // 1. Simulate deposit (19 confirmations passed)
     const depositRef = `deposit:tron:${Date.now()}_fakehash`;
@@ -140,7 +157,7 @@ async function run() {
   // ---- Scenario 2: Payment fails → RELEASE restores balance ----
 
   await test('E2E: Payment failure → RELEASE', async () => {
-    const u = makeUser();
+    const u = await makeUser();
     await createLedgerEntry(u.id, u.walletId, 'CREDIT', 50, `dep_${Date.now()}`);
 
     const paymentId = `pay_fail_${Date.now()}`;
@@ -157,7 +174,7 @@ async function run() {
   // ---- Scenario 3: Rate expiry mid-confirm ----
 
   await test('E2E: Rate expiry → no HOLD created', async () => {
-    const u = makeUser();
+    const u = await makeUser();
     await createLedgerEntry(u.id, u.walletId, 'CREDIT', 100, `dep_rate_${Date.now()}`);
 
     // Simulate rate lock
@@ -180,7 +197,7 @@ async function run() {
   // ---- Scenario 4: 100 sequential operations ----
 
   await test('Sequential: 100 deposit+payment cycles', async () => {
-    const u = makeUser();
+    const u = await makeUser();
     let expectedBalance = 0;
 
     for (let i = 0; i < 100; i++) {
@@ -205,7 +222,7 @@ async function run() {
   // ---- Scenario 5: 10 parallel users ----
 
   await test('Parallel: 10 users × 10 operations each', async () => {
-    const users = Array.from({ length: 10 }, () => makeUser());
+    const users = await Promise.all(Array.from({ length: 10 }, () => makeUser()));
 
     await Promise.all(users.map(async (u) => {
       for (let i = 0; i < 10; i++) {
@@ -233,7 +250,7 @@ async function run() {
   // ---- Scenario 6: Redis key expiry during payment ----
 
   await test('Redis: Rate lock deleted mid-flow', async () => {
-    const u = makeUser();
+    const u = await makeUser();
     await createLedgerEntry(u.id, u.walletId, 'CREDIT', 50, `dep_redis_${Date.now()}`);
 
     const rateKey = `rate_lock:redis_test_${Date.now()}`;
@@ -253,7 +270,7 @@ async function run() {
   // ---- Scenario 7: Idempotency — double confirm ----
 
   await test('Idempotency: Double confirm same payment', async () => {
-    const u = makeUser();
+    const u = await makeUser();
     await createLedgerEntry(u.id, u.walletId, 'CREDIT', 100, `dep_idem_${Date.now()}`);
 
     const paymentId = `pay_idem_${Date.now()}`;
@@ -277,7 +294,7 @@ async function run() {
   // ---- Scenario 8: Deposit duplicate (same txHash) ----
 
   await test('Idempotency: Duplicate deposit same txHash', async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const ref = `deposit:tron:dupe_${Date.now()}`;
 
     await createLedgerEntry(u.id, u.walletId, 'CREDIT', 50, ref);
@@ -295,7 +312,7 @@ async function run() {
   // ---- Scenario 9: Withdrawal with insufficient balance ----
 
   await test('Guard: Withdrawal > balance rejected', async () => {
-    const u = makeUser();
+    const u = await makeUser();
     await createLedgerEntry(u.id, u.walletId, 'CREDIT', 10, `dep_guard_${Date.now()}`);
 
     const bal = await getBalance(u.id, u.walletId);

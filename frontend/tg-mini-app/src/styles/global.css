@@ -465,10 +465,23 @@ html { scroll-behavior: smooth; }
 .tx-list { display: flex; flex-direction: column; gap: 8px; }
 
 /* ========== PAY SCREENS ========== */
+.page.pay {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
 .scan-screen, .preview-screen, .pin-screen,
 .processing-screen, .success-screen, .error-screen {
   display: flex; flex-direction: column; align-items: center;
   text-align: center; padding-top: 24px;
+}
+
+.sticky-cta {
+  position: sticky;
+  bottom: 0;
+  width: 100%;
+  z-index: 20;
+  padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, rgba(11,14,23,0) 0%, rgba(11,14,23,0.92) 25%, rgba(11,14,23,1) 100%);
 }
 
 /* Scanner */
@@ -575,6 +588,13 @@ html { scroll-behavior: smooth; }
   padding: 14px 20px; background: var(--gradient-accent); color: white;
   border: none; border-radius: var(--radius-sm); font-size: 16px;
   font-weight: 700; cursor: pointer;
+  min-width: 88px;
+}
+
+@media (max-height: 720px) {
+  .page.pay { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  .pin-pad { width: 230px; gap: 10px; }
+  .pin-key { width: 62px; height: 62px; font-size: 22px; }
 }
 
 /* Preview */

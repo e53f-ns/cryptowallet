@@ -341,7 +341,7 @@ export default function Pay() {
           )}
 
           {/* Manual input fallback */}
-          <div className="manual-input-section">
+          <div className="sticky-cta manual-input-section">
             <p className="manual-label">или введите данные вручную</p>
             <div className="dev-input">
               <input
@@ -350,7 +350,7 @@ export default function Pay() {
                 placeholder="Вставьте содержимое QR"
                 onKeyDown={e => e.key === 'Enter' && handleManualSubmit()}
               />
-              <button onClick={handleManualSubmit}>→</button>
+              <button onClick={handleManualSubmit}>Скан</button>
             </div>
           </div>
         </div>
@@ -388,10 +388,12 @@ export default function Pay() {
             ⏱ Курс зафиксирован на {timer} сек
           </div>
 
-          <button className="pay-btn" onClick={() => { setPin(''); setStep('pin'); }}>
-            Оплатить 💳
-          </button>
-          <button className="cancel-btn" onClick={() => navigate('/')}>Отмена</button>
+          <div className="sticky-cta">
+            <button className="pay-btn" onClick={() => { setPin(''); setStep('pin'); }}>
+              Оплатить 💳
+            </button>
+            <button className="cancel-btn" onClick={() => navigate('/')}>Отмена</button>
+          </div>
         </div>
       )}
 
@@ -442,7 +444,9 @@ export default function Pay() {
           <div className="success-amount">{preview.fiatAmount.toLocaleString('ru-RU')} ₽</div>
           <p>{preview.totalCrypto} USDT списано</p>
           <p className="success-recipient">{preview.recipient}</p>
-          <button className="pay-btn" onClick={() => navigate('/')}>На главную 🏠</button>
+          <div className="sticky-cta">
+            <button className="pay-btn" onClick={() => navigate('/')}>Continue / На главную 🏠</button>
+          </div>
         </div>
       )}
 
@@ -452,8 +456,10 @@ export default function Pay() {
           <div className="error-icon">❌</div>
           <h2>Ошибка</h2>
           <p className="error-text">{error}</p>
-          <button className="pay-btn" onClick={handleRetry}>Попробовать снова</button>
-          <button className="cancel-btn" onClick={() => navigate('/')}>На главную</button>
+          <div className="sticky-cta">
+            <button className="pay-btn" onClick={handleRetry}>Попробовать снова</button>
+            <button className="cancel-btn" onClick={() => navigate('/')}>На главную</button>
+          </div>
         </div>
       )}
     </div>

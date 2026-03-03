@@ -26,7 +26,7 @@ async function createUser(i: number) {
   const user = await prisma.user.create({
     data: {
       telegramId,
-      userLimit: {
+      limits: {
         create: {
           dailyReset: new Date(),
           monthlyReset: new Date(),

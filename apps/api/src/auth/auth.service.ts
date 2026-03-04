@@ -75,7 +75,7 @@ export class AuthService {
   async refreshToken(refreshToken: string) {
     try {
       const payload = this.jwt.verify(refreshToken, {
-        secret: process.env.JWT_SECRET || 'dev-secret-change-in-production',
+        secret: process.env.JWT_SECRET,
       });
 
       const user = await this.prisma.user.findUnique({

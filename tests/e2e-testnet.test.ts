@@ -75,7 +75,7 @@ async function createLedgerEntry(
 ): Promise<number> {
   const last = await prisma.ledgerEntry.findFirst({
     where: { userId, walletId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { balance: true },
   });
   const cur = last ? Number(last.balance) : 0;
@@ -90,7 +90,7 @@ async function createLedgerEntry(
 async function getBalance(userId: string, walletId: string): Promise<number> {
   const last = await prisma.ledgerEntry.findFirst({
     where: { userId, walletId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { balance: true },
   });
   return last ? Number(last.balance) : 0;

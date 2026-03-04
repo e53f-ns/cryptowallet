@@ -338,7 +338,10 @@ async function run() {
       await createLedgerEntry(u.id, u.walletId, 'DEBIT', 20, holdRef, { subtype: 'HOLD' });
       assert(false, 'Should have thrown on duplicate');
     } catch (err: any) {
-      assert(err.code === 'P2002' || err.message.includes('Unique'), `Expected unique violation, got: ${err.message}`);
+      assert(
+        err.code === 'P2002' || err.message.includes('P2002 duplicate reference='),
+        `Expected P2002 duplicate reference, got: ${err.message}`,
+      );
     }
 
     assert(await getBalance(u.id, u.walletId) === 80, 'Only one HOLD applied');
@@ -357,7 +360,10 @@ async function run() {
       await createLedgerEntry(u.id, u.walletId, 'CREDIT', 50, ref);
       assert(false, 'Should reject duplicate deposit');
     } catch (err: any) {
-      assert(err.code === 'P2002' || err.message.includes('Unique'), `Expected unique violation`);
+      assert(
+        err.code === 'P2002' || err.message.includes('P2002 duplicate reference='),
+        `Expected P2002 duplicate reference, got: ${err.message}`,
+      );
     }
 
     assert(await getBalance(u.id, u.walletId) === 50, 'Only one credit');

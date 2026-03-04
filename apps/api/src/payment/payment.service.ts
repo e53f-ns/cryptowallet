@@ -3,6 +3,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  UnauthorizedException,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
@@ -10,6 +12,7 @@ import { QrParserService } from './qr-parser.service';
 import { LedgerService } from '../wallet/ledger.service';
 import { LimitService } from './limit.service';
 import { RateService } from './rate.service';
+import { PinService } from '../auth/pin.service';
 import { v4 as uuid } from 'uuid';
 
 const RATE_LOCK_TTL = 30;     // seconds
@@ -20,6 +23,8 @@ const VELOCITY_MAX = 3;       // max attempts in window
 
 @Injectable()
 export class PaymentService {
+  private readonly logger = new Logger(PaymentService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
@@ -27,6 +32,7 @@ export class PaymentService {
     private readonly ledger: LedgerService,
     private readonly limits: LimitService,
     private readonly rates: RateService,
+    private readonly pinService: PinService,
   ) {}
 
   // ==================== PREVIEW ====================
@@ -177,10 +183,22 @@ export class PaymentService {
       }
       const rateLock = JSON.parse(rateLockStr);
 
-      // 5. Verify PIN (via PinService — simplified here)
-      // TODO: inject PinService
+      // 5. Verify PIN (required for debit-reserve)
       const user = await this.prisma.user.findUnique({ where: { id: userId } });
       if (!user || user.isBlocked) throw new ForbiddenException('Аккаунт заблокирован');
+
+      let pinCheck;
+      try {
+        pinCheck = await this.pinService.verifyPin(userId, pin);
+      } catch (e: any) {
+        this.logger.warn(`[trace:${traceId || 'n/a'}][user:${userId}] payment confirm rejected: PIN service error/lock: ${e?.message || 'unknown'}`);
+        throw e;
+      }
+      if (!pinCheck.valid) {
+        this.logger.warn(`[trace:${traceId || 'n/a'}][user:${userId}] payment confirm rejected: invalid PIN, attemptsLeft=${pinCheck.attemptsLeft}`);
+        throw new UnauthorizedException('Неверный PIN');
+      }
+      this.logger.log(`[trace:${traceId || 'n/a'}][user:${userId}] payment confirm PIN verified`);
 
       // 6. Check limits (consuming)
       await this.limits.check(userId, rateLock.fiatAmount);

@@ -39,7 +39,7 @@ export class WithdrawalController {
     @Headers('idempotency-key') idempotencyKey: string,
     @Body() body: { withdrawalId: string; pin: string },
   ) {
-    return this.withdrawalService.confirm(req.user.id, body.withdrawalId, body.pin, idempotencyKey);
+    return this.withdrawalService.confirm(req.user.id, body.withdrawalId, body.pin, idempotencyKey, req.traceId);
   }
 
   @Get(':withdrawalId/status')

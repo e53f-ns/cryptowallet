@@ -2,10 +2,13 @@ import {
   Injectable,
   BadRequestException,
   ForbiddenException,
+  UnauthorizedException,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 import { LedgerService } from '../wallet/ledger.service';
+import { PinService } from '../auth/pin.service';
 import { v4 as uuid } from 'uuid';
 
 const RATE_LOCK_TTL = 30;
@@ -21,10 +24,13 @@ interface WithdrawalMethod {
 
 @Injectable()
 export class WithdrawalService {
+  private readonly logger = new Logger(WithdrawalService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly ledger: LedgerService,
+    private readonly pinService: PinService,
   ) {}
 
   /**
@@ -169,7 +175,7 @@ export class WithdrawalService {
   /**
    * Confirm withdrawal: verify PIN, create HOLD, enqueue processing
    */
-  async confirm(userId: string, withdrawalId: string, pin: string, idempotencyKey: string) {
+  async confirm(userId: string, withdrawalId: string, pin: string, idempotencyKey: string, traceId?: string) {
     // Idempotency
     const idemSet = await this.redis.setnx(`idem:${idempotencyKey}`, withdrawalId, 120);
     if (!idemSet) {
@@ -192,7 +198,21 @@ export class WithdrawalService {
       }
       const rateLock = JSON.parse(rateStr);
 
-      // TODO: Verify PIN
+      // Verify PIN (required for withdrawals)
+      let pinCheck;
+      try {
+        pinCheck = await this.pinService.verifyPin(userId, pin);
+      } catch (e: any) {
+        this.logger.warn(`[trace:${traceId || 'n/a'}][user:${userId}] withdrawal confirm rejected: PIN service error/lock: ${e?.message || 'unknown'}`);
+        throw e;
+      }
+
+      if (!pinCheck.valid) {
+        this.logger.warn(`[trace:${traceId || 'n/a'}][user:${userId}] withdrawal confirm rejected: invalid PIN, attemptsLeft=${pinCheck.attemptsLeft}`);
+        throw new UnauthorizedException('Неверный PIN');
+      }
+
+      this.logger.log(`[trace:${traceId || 'n/a'}][user:${userId}] withdrawal confirm PIN verified`);
 
       // Create HOLD
       await this.ledger.hold({

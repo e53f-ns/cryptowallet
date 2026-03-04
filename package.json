@@ -14,6 +14,7 @@
     "lint": "turbo lint",
     "tg:smoke": "npx tsx tests/tg-initdata-smoke.test.ts",
     "pin:unit": "npx tsx tests/pin-verify.unit.test.ts",
+    "admin:rbac:unit": "npx tsx tests/admin-rbac.unit.test.ts",
     "db:migrate": "cd libs/prisma && npx prisma migrate dev",
     "db:generate": "cd libs/prisma && npx prisma generate",
     "db:studio": "cd libs/prisma && npx prisma studio"

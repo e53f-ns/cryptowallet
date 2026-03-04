@@ -11,18 +11,19 @@
  * Protected by: Admin JWT (separate from user JWT)
  */
 
-import { Controller, Get, Post, Param, Body, Query, Logger, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Param, Body, Query, Logger, UseGuards, Request } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { AdminRoleGuard } from '../common/guards/admin-role.guard';
 import { PrismaClient } from '@prisma/client';
 import Redis from 'ioredis';
 
 const prisma = new PrismaClient();
 const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localhost:6379');
 
-// TODO: Replace with real AdminGuard (separate JWT or API key)
-// @UseGuards(AdminGuard)
 @ApiTags('Admin')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, AdminRoleGuard)
 @Controller('admin')
 export class AdminController {
   private readonly logger = new Logger(AdminController.name);
@@ -325,9 +326,12 @@ export class AdminController {
   @Post('payments/:id/mark-settled')
   @ApiOperation({ summary: 'Manually mark payment as settled' })
   async markSettled(
+    @Request() req: any,
     @Param('id') paymentId: string,
-    @Body() body: { reason: string; fiatTxId?: string; adminId: string },
+    @Body() body: { reason: string; fiatTxId?: string },
   ) {
+    const adminId = req.user.id;
+    const traceId = req.traceId;
     const payment = await prisma.transaction.findUnique({ where: { id: paymentId } });
     if (!payment) return { error: 'Not found' };
     if (payment.status === 'COMPLETED') return { error: 'Already settled' };
@@ -341,7 +345,7 @@ export class AdminController {
           metadata: {
             ...(payment.metadata as any || {}),
             manuallySettled: true,
-            settledBy: body.adminId,
+            settledBy: adminId,
             settledReason: body.reason,
             fiatTxId: body.fiatTxId,
             settledAt: new Date().toISOString(),
@@ -369,14 +373,14 @@ export class AdminController {
             amount: 0,
             balance: Number(lastEntry?.balance || 0),
             reference: `settle:${paymentId}`,
-            metadata: { subtype: 'SETTLE', manual: true, adminId: body.adminId },
+            metadata: { subtype: 'SETTLE', manual: true, adminId, traceId, reason: body.reason },
           },
         }).catch(() => {});
       }
     });
 
-    await this.auditAction(paymentId, 'MARK_SETTLED', body);
-    this.logger.log(`[Admin] ${body.adminId} marked ${paymentId} as SETTLED. Reason: ${body.reason}`);
+    await this.auditAction(paymentId, 'MARK_SETTLED', { adminId, traceId, reason: body.reason, fiatTxId: body.fiatTxId });
+    this.logger.log(`[Admin][trace:${traceId || 'n/a'}] ${adminId} marked ${paymentId} as SETTLED. Reason: ${body.reason}`);
 
     return { status: 'settled', paymentId };
   }
@@ -384,9 +388,12 @@ export class AdminController {
   @Post('payments/:id/reverse')
   @ApiOperation({ summary: 'Manually reverse a payment (return funds to user)' })
   async reversePayment(
+    @Request() req: any,
     @Param('id') paymentId: string,
-    @Body() body: { reason: string; adminId: string },
+    @Body() body: { reason: string },
   ) {
+    const adminId = req.user.id;
+    const traceId = req.traceId;
     const payment = await prisma.transaction.findUnique({ where: { id: paymentId } });
     if (!payment) return { error: 'Not found' };
     if (payment.status === 'COMPLETED') return { error: 'Cannot reverse settled payment' };
@@ -418,7 +425,7 @@ export class AdminController {
             amount: Number(holdEntry.amount),
             balance: Number(lastEntry?.balance || 0) + Number(holdEntry.amount),
             reference: `release:${paymentId}`,
-            metadata: { subtype: 'RELEASE', manual: true, adminId: body.adminId, reason: body.reason },
+            metadata: { subtype: 'RELEASE', manual: true, adminId, traceId, reason: body.reason },
           },
         });
       }
@@ -430,7 +437,7 @@ export class AdminController {
           metadata: {
             ...(payment.metadata as any || {}),
             manuallyReversed: true,
-            reversedBy: body.adminId,
+            reversedBy: adminId,
             reversedReason: body.reason,
             reversedAt: new Date().toISOString(),
           },
@@ -441,8 +448,8 @@ export class AdminController {
     // Invalidate balance cache
     await redis.del(`balance:${payment.userId}:*`).catch(() => {});
 
-    await this.auditAction(paymentId, 'REVERSE', body);
-    this.logger.log(`[Admin] ${body.adminId} reversed ${paymentId}. Reason: ${body.reason}`);
+    await this.auditAction(paymentId, 'REVERSE', { adminId, traceId, reason: body.reason });
+    this.logger.log(`[Admin][trace:${traceId || 'n/a'}] ${adminId} reversed ${paymentId}. Reason: ${body.reason}`);
 
     return { status: 'reversed', paymentId };
   }

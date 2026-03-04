@@ -13,7 +13,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: { sub: string }) {
+  async validate(payload: { sub: string; role?: string }) {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
     });
@@ -22,11 +22,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException();
     }
 
+    const userRole = ((user.metadata as any)?.role as string | undefined) || 'user';
+
     return {
       id: user.id,
       telegramId: user.telegramId,
       kycStatus: user.kycStatus,
       kycLevel: user.kycLevel,
+      role: payload.role || userRole,
     };
   }
 }

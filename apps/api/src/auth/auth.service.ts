@@ -15,12 +15,15 @@ export class AuthService {
     private readonly wallet: WalletService,
   ) {}
 
-  async authenticateTelegram(initData: string) {
+  async authenticateTelegram(initData: string, traceId?: string) {
     // Валидация initData от Telegram
-    const telegramUser = this.telegram.validateInitData(initData);
-    if (!telegramUser) {
+    const validation = this.telegram.validateInitDataDetailed(initData);
+    if (!validation.ok) {
+      const reason = (validation as { ok: false; reason: string }).reason;
+      this.logger.warn(`[trace:${traceId || 'n/a'}] telegram initData rejected: ${reason}`);
       throw new UnauthorizedException('Невалидные данные Telegram');
     }
+    const telegramUser = validation.user;
 
     // Ищем или создаём пользователя
     let user = await this.prisma.user.findUnique({
@@ -28,6 +31,7 @@ export class AuthService {
     });
 
     const isNew = !user;
+    this.logger.log(`[trace:${traceId || 'n/a'}] telegram auth accepted: tgUser=${telegramUser.id} new=${isNew}`);
 
     if (!user) {
       user = await this.prisma.user.create({

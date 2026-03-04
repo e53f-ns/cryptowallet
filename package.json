@@ -2,6 +2,7 @@
   "name": "cryptowallet",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "npm@10.9.0",
   "workspaces": [
     "apps/*",
     "libs/*",
@@ -11,6 +12,7 @@
     "dev": "turbo dev",
     "build": "turbo build",
     "lint": "turbo lint",
+    "tg:smoke": "npx tsx tests/tg-initdata-smoke.test.ts",
     "db:migrate": "cd libs/prisma && npx prisma migrate dev",
     "db:generate": "cd libs/prisma && npx prisma generate",
     "db:studio": "cd libs/prisma && npx prisma studio"

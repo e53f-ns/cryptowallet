@@ -13,25 +13,30 @@ interface TelegramUser {
 export class TelegramService {
   private readonly botToken = process.env.TELEGRAM_BOT_TOKEN || '';
 
+  validateInitData(initData: string): TelegramUser | null {
+    const result = this.validateInitDataDetailed(initData);
+    return result.ok ? result.user : null;
+  }
+
   /**
    * Validates Telegram Mini App initData
    * https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
    */
-  validateInitData(initData: string): TelegramUser | null {
+  validateInitDataDetailed(initData: string):
+    | { ok: true; user: TelegramUser }
+    | { ok: false; reason: 'MISSING_HASH' | 'HASH_MISMATCH' | 'AUTH_DATE_EXPIRED' | 'MISSING_USER' | 'PARSE_ERROR' } {
     try {
       const params = new URLSearchParams(initData);
       const hash = params.get('hash');
-      if (!hash) return null;
+      if (!hash) return { ok: false, reason: 'MISSING_HASH' };
 
       params.delete('hash');
 
-      // Sort params alphabetically
       const dataCheckString = Array.from(params.entries())
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([key, value]) => `${key}=${value}`)
         .join('\n');
 
-      // Create HMAC
       const secretKey = crypto
         .createHmac('sha256', 'WebAppData')
         .update(this.botToken)
@@ -43,24 +48,20 @@ export class TelegramService {
         .digest('hex');
 
       if (computedHash !== hash) {
-        // In development, allow bypass
-        if (process.env.NODE_ENV === 'development') {
-          const userStr = params.get('user');
-          if (userStr) return JSON.parse(userStr);
-        }
-        return null;
+        return { ok: false, reason: 'HASH_MISMATCH' };
       }
 
-      // Check auth_date (not older than 1 hour)
       const authDate = parseInt(params.get('auth_date') || '0');
-      if (Date.now() / 1000 - authDate > 3600) return null;
+      if (!authDate || Date.now() / 1000 - authDate > 3600) {
+        return { ok: false, reason: 'AUTH_DATE_EXPIRED' };
+      }
 
       const userStr = params.get('user');
-      if (!userStr) return null;
+      if (!userStr) return { ok: false, reason: 'MISSING_USER' };
 
-      return JSON.parse(userStr);
+      return { ok: true, user: JSON.parse(userStr) };
     } catch {
-      return null;
+      return { ok: false, reason: 'PARSE_ERROR' };
     }
   }
 }

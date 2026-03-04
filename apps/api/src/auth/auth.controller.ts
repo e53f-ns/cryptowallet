@@ -24,8 +24,8 @@ export class AuthController {
   @Post('telegram')
   @ApiOperation({ summary: 'Авторизация через Telegram' })
   @HttpCode(HttpStatus.OK)
-  async telegramAuth(@Body() dto: TelegramAuthDto) {
-    return this.authService.authenticateTelegram(dto.initData);
+  async telegramAuth(@Request() req: any, @Body() dto: TelegramAuthDto) {
+    return this.authService.authenticateTelegram(dto.initData, req.traceId);
   }
 
   @Post('pin/setup')

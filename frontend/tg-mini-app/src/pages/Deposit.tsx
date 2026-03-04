@@ -8,6 +8,7 @@ export default function Deposit() {
   const [address, setAddress] = useState('');
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [error, setError] = useState('');
   const [selectedNetwork, setSelectedNetwork] = useState(network || 'TRON_USDT');
 
   const networks = [
@@ -21,11 +22,17 @@ export default function Deposit() {
 
   async function loadAddress(net: string) {
     setLoading(true);
+    setError('');
     try {
       const data = await getDepositAddress(net);
-      setAddress(data.address);
-    } catch (err) {
+      setAddress(data.address || '');
+      if (!data.address) {
+        setError('Адрес не получен, попробуйте ещё раз');
+      }
+    } catch (err: any) {
       console.error(err);
+      setAddress('');
+      setError(err?.message || 'Ошибка получения адреса');
     } finally {
       setLoading(false);
     }
@@ -76,7 +83,7 @@ export default function Deposit() {
         <>
           <div className="deposit-card">
             <div className="deposit-label">Ваш адрес {currentNet?.label}:</div>
-            <div className="deposit-address">{address}</div>
+            <div className="deposit-address">{address || '—'}</div>
 
             {/* QR Code placeholder */}
             <div className="qr-placeholder">
@@ -84,9 +91,11 @@ export default function Deposit() {
               <p className="qr-hint">Отсканируйте для пополнения</p>
             </div>
 
-            <button className="copy-btn" onClick={copyAddress}>
+            <button className="copy-btn" onClick={copyAddress} disabled={!address}>
               {copied ? '✅ Скопировано!' : '📋 Копировать адрес'}
             </button>
+            {!!error && <p className="error-text" style={{ marginTop: 10 }}>{error}</p>}
+            {!!error && <button className="cancel-btn" onClick={() => loadAddress(selectedNetwork)}>Повторить</button>}
           </div>
 
           <div className="deposit-warning">

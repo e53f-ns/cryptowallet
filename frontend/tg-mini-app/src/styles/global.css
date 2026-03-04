@@ -506,7 +506,6 @@ html { scroll-behavior: smooth; }
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, transparent 36%, rgba(0,0,0,0.58) 37%);
 }
 
 .scanner-frame {
@@ -514,7 +513,7 @@ html { scroll-behavior: smooth; }
   aspect-ratio: 1;
   border-radius: 14px;
   border: 2px solid rgba(99,102,241,0.85);
-  box-shadow: 0 0 0 9999px rgba(0,0,0,0.25), 0 0 20px rgba(99,102,241,0.35);
+  box-shadow: 0 0 0 9999px rgba(0,0,0,0.48), 0 0 20px rgba(99,102,241,0.35);
   position: relative;
   animation: scannerFramePulse 1.8s ease-in-out infinite;
 }
@@ -720,7 +719,14 @@ html { scroll-behavior: smooth; }
 /* ========== KYC SCREENS ========== */
 .kyc-screen {
   padding-top: 10px;
+  padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: column; align-items: center;
+}
+
+.page.kyc .pay-btn {
+  position: sticky;
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
 }
 .kyc-center {
   display: flex; flex-direction: column; align-items: center;

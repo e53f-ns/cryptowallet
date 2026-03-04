@@ -16,6 +16,7 @@
     "pin:unit": "npx tsx tests/pin-verify.unit.test.ts",
     "admin:rbac:unit": "npx tsx tests/admin-rbac.unit.test.ts",
     "webhook:smoke": "npx tsx tests/webhook-security.smoke.test.ts",
+    "ledger:stress": "npx tsx tests/ledger-stress.test.ts",
     "db:migrate": "cd libs/prisma && npx prisma migrate dev",
     "db:generate": "cd libs/prisma && npx prisma generate",
     "db:studio": "cd libs/prisma && npx prisma studio"

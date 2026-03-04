@@ -16,6 +16,32 @@ export class LedgerService {
     private readonly redis: RedisService,
   ) {}
 
+  private async withWalletTx<T>(
+    userId: string,
+    walletId: string,
+    handler: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    const lockKey = `${userId}:${walletId}`;
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          // Prevent concurrent balance races on same wallet.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+          return handler(tx);
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      } catch (error: any) {
+        // Prisma serialization failure
+        if (error?.code === 'P2034' && attempt < 4) {
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    throw new ConflictException('Ledger transaction retries exhausted');
+  }
+
   /**
    * Credit (зачисление) — идемпотентно по reference
    * Returns the new balance or null if duplicate
@@ -34,7 +60,7 @@ export class LedgerService {
 
     try {
       // Atomic: get current balance + insert ledger entry in one transaction
-      const result = await this.prisma.$transaction(async (tx) => {
+      const result = await this.withWalletTx(userId, walletId, async (tx) => {
         // Get current balance from last entry
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId },
@@ -94,7 +120,7 @@ export class LedgerService {
     if (amount <= 0) throw new BadRequestException('Amount must be positive');
 
     try {
-      const result = await this.prisma.$transaction(async (tx) => {
+      const result = await this.withWalletTx(userId, walletId, async (tx) => {
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId },
           orderBy: { createdAt: 'desc' },
@@ -109,6 +135,10 @@ export class LedgerService {
           throw new BadRequestException(
             `Insufficient balance. Have: ${currentBalance}, need: ${amount}`,
           );
+        }
+
+        if (currentBalance - amount < 0) {
+          throw new ConflictException('Invariant violation: negative balance');
         }
 
         const newBalance = currentBalance - amount;
@@ -176,7 +206,7 @@ export class LedgerService {
     if (amount <= 0) throw new BadRequestException('Amount must be positive');
 
     try {
-      const result = await this.prisma.$transaction(async (tx) => {
+      const result = await this.withWalletTx(userId, walletId, async (tx) => {
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId },
           orderBy: { createdAt: 'desc' },
@@ -215,6 +245,9 @@ export class LedgerService {
         }
 
         const newBalance = currentBalance - amount;
+        if (newBalance < 0) {
+          throw new ConflictException('Invariant violation: negative balance');
+        }
 
         await tx.ledgerEntry.create({
           data: {
@@ -257,7 +290,7 @@ export class LedgerService {
     const { userId, walletId, amount, reference, metadata } = params;
 
     try {
-      const result = await this.prisma.$transaction(async (tx) => {
+      const result = await this.withWalletTx(userId, walletId, async (tx) => {
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId },
           orderBy: { createdAt: 'desc' },
@@ -311,7 +344,7 @@ export class LedgerService {
     const { userId, walletId, amount, feeAmount, reference, feeReference, metadata } = params;
 
     try {
-      await this.prisma.$transaction(async (tx) => {
+      await this.withWalletTx(userId, walletId, async (tx) => {
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId },
           orderBy: { createdAt: 'desc' },

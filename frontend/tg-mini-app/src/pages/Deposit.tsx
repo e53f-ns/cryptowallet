@@ -85,9 +85,17 @@ export default function Deposit() {
             <div className="deposit-label">Ваш адрес {currentNet?.label}:</div>
             <div className="deposit-address">{address || '—'}</div>
 
-            {/* QR Code placeholder */}
+            {/* QR Code */}
             <div className="qr-placeholder">
-              <div className="qr-box">QR</div>
+              {!!address ? (
+                <img
+                  className="qr-box"
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(address)}`}
+                  alt="Deposit QR"
+                />
+              ) : (
+                <div className="qr-box">—</div>
+              )}
               <p className="qr-hint">Отсканируйте для пополнения</p>
             </div>
 

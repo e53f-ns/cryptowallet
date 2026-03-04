@@ -93,7 +93,6 @@ export default function Pay() {
 
       const config = {
         fps: 10,
-        qrbox: { width: 220, height: 220 },
         aspectRatio: 1.0,
         disableFlip: false,
       };
@@ -341,7 +340,7 @@ export default function Pay() {
           )}
 
           {/* Manual input fallback */}
-          <div className="sticky-cta manual-input-section">
+          <div className="manual-input-section">
             <p className="manual-label">или введите данные вручную</p>
             <div className="dev-input">
               <input

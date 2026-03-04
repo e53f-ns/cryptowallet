@@ -386,8 +386,8 @@ html { scroll-behavior: smooth; }
 
 .qr-placeholder { margin: 20px auto; }
 .qr-box {
-  width: 180px;
-  height: 180px;
+  width: 220px;
+  height: 220px;
   background: white;
   border-radius: var(--radius);
   margin: 0 auto;
@@ -397,6 +397,7 @@ html { scroll-behavior: smooth; }
   font-size: 36px;
   color: #333;
   font-weight: bold;
+  object-fit: cover;
   box-shadow: 0 0 40px rgba(99,102,241,0.15);
 }
 .qr-hint {

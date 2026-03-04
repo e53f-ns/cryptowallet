@@ -232,6 +232,28 @@ async function run() {
 
   await test('Sequential: 100 deposit+payment cycles', async () => {
     const u = await makeUser();
+
+    // Defensive isolation: clear possible leftovers for this exact user/wallet (should be empty by design)
+    await prisma.ledgerEntry.deleteMany({ where: { userId: u.id, walletId: u.walletId } });
+
+    const startStoredBalance = await getBalance(u.id, u.walletId);
+    const startComputedBalance = await computeBalance(u.id, u.walletId);
+    console.log(`[SEQ_START] user=${u.id} wallet=${u.walletId} startStored=${startStoredBalance} startComputed=${startComputedBalance}`);
+
+    if (startStoredBalance !== 0 || startComputedBalance !== 0) {
+      const last5 = await prisma.ledgerEntry.findMany({
+        where: { userId: u.id, walletId: u.walletId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 5,
+        select: { id: true, reference: true, metadata: true },
+      });
+      throw new Error(
+        `Sequential non-zero start: stored=${startStoredBalance} computed=${startComputedBalance} lastEntryId=${last5[0]?.id || 'n/a'} refs=${last5.map(x => x.reference).join(',')} traceId=${(last5[0]?.metadata as any)?.traceId || 'n/a'}`,
+      );
+    }
+
+    assert(startStoredBalance === 0 && startComputedBalance === 0, 'Sequential must start from zero balances');
+
     let expectedBalance = 0;
 
     for (let i = 0; i < 100; i++) {

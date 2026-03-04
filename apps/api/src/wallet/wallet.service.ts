@@ -110,7 +110,9 @@ export class WalletService {
           userId,
           network: networkEnum,
           address,
-        },
+          // prisma types in this workspace may lag schema; metadata exists in DB
+          metadata: keyName ? { vaultKeyName: keyName, vaultMode: 'transit' } : { mode: 'dev-fallback' },
+        } as any,
         update: {}, // If exists, don't change anything
       });
     } catch (err: any) {

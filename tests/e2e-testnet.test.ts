@@ -42,6 +42,7 @@ function assert(cond: boolean, msg: string) { if (!cond) throw new Error(msg); }
 
 const TEST_PREFIX = `e2e_${Date.now()}_`;
 let userSeq = 0;
+let entrySeq = 0;
 
 async function makeUser() {
   userSeq++;
@@ -72,18 +73,23 @@ async function makeUser() {
 async function createLedgerEntry(
   userId: string, walletId: string, type: 'CREDIT' | 'DEBIT',
   amount: number, reference: string, metadata: any = {},
-): Promise<number> {
+): Promise<{ previousBalance: number; credit: number; debit: number; nextBalance: number; reference: string; traceId: string | null }> {
   const last = await prisma.ledgerEntry.findFirst({
     where: { userId, walletId },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { balance: true },
   });
-  const cur = last ? Number(last.balance) : 0;
-  const newBal = type === 'CREDIT' ? cur + amount : cur - amount;
+  const previousBalance = last ? Number(last.balance) : 0;
+  const credit = type === 'CREDIT' ? amount : 0;
+  const debit = type === 'DEBIT' ? amount : 0;
+  const nextBalance = previousBalance + credit - debit;
+
+  // deterministic monotonic timestamp in test path
+  const createdAt = new Date(Date.now() + (++entrySeq));
 
   try {
     await prisma.ledgerEntry.create({
-      data: { userId, walletId, type, amount, balance: newBal, reference, metadata },
+      data: { userId, walletId, type, amount, balance: nextBalance, reference, metadata, createdAt },
     });
   } catch (err: any) {
     if (err?.code === 'P2002') {
@@ -91,7 +97,15 @@ async function createLedgerEntry(
     }
     throw err;
   }
-  return newBal;
+
+  return {
+    previousBalance,
+    credit,
+    debit,
+    nextBalance,
+    reference,
+    traceId: metadata?.traceId || null,
+  };
 }
 
 async function getBalance(userId: string, walletId: string): Promise<number> {
@@ -261,8 +275,15 @@ async function run() {
       const depRef = `seq_dep_${i}_${Date.now()}_${Math.random()}`;
 
       // Deposit 10
-      await createLedgerEntry(u.id, u.walletId, 'CREDIT', 10, depRef, { traceId });
+      const depOp = await createLedgerEntry(u.id, u.walletId, 'CREDIT', 10, depRef, { traceId });
       expectedBalance += 10;
+
+      let computed = await computeBalance(u.id, u.walletId);
+      if (Math.abs(depOp.nextBalance - computed) > 0.0001) {
+        throw new Error(
+          `Sequential helper mismatch cycle=${i} previousBalance=${depOp.previousBalance} credit=${depOp.credit} debit=${depOp.debit} nextBalance=${depOp.nextBalance} computedBalance=${computed} reference=${depOp.reference} traceId=${depOp.traceId}`,
+        );
+      }
 
       let holdRef: string | null = null;
       let settleRef: string | null = null;
@@ -273,12 +294,26 @@ async function run() {
         holdRef = `hold:${pid}`;
         settleRef = `settle:${pid}`;
 
-        await createLedgerEntry(u.id, u.walletId, 'DEBIT', 3, holdRef, { subtype: 'HOLD', traceId });
-        await createLedgerEntry(u.id, u.walletId, 'DEBIT', 0, settleRef, { subtype: 'SETTLE', traceId });
+        const holdOp = await createLedgerEntry(u.id, u.walletId, 'DEBIT', 3, holdRef, { subtype: 'HOLD', traceId });
+        computed = await computeBalance(u.id, u.walletId);
+        if (Math.abs(holdOp.nextBalance - computed) > 0.0001) {
+          throw new Error(
+            `Sequential helper mismatch cycle=${i} previousBalance=${holdOp.previousBalance} credit=${holdOp.credit} debit=${holdOp.debit} nextBalance=${holdOp.nextBalance} computedBalance=${computed} reference=${holdOp.reference} traceId=${holdOp.traceId}`,
+          );
+        }
+
+        const settleOp = await createLedgerEntry(u.id, u.walletId, 'DEBIT', 0, settleRef, { subtype: 'SETTLE', traceId });
+        computed = await computeBalance(u.id, u.walletId);
+        if (Math.abs(settleOp.nextBalance - computed) > 0.0001) {
+          throw new Error(
+            `Sequential helper mismatch cycle=${i} previousBalance=${settleOp.previousBalance} credit=${settleOp.credit} debit=${settleOp.debit} nextBalance=${settleOp.nextBalance} computedBalance=${computed} reference=${settleOp.reference} traceId=${settleOp.traceId}`,
+          );
+        }
+
         expectedBalance -= 3;
       }
 
-      const computed = await computeBalance(u.id, u.walletId);
+      computed = await computeBalance(u.id, u.walletId);
       const dbg = await getLedgerDebug(u.id, u.walletId);
 
       console.log(`[SEQ] cycle=${i} expected=${expectedBalance} computed=${computed} lastEntryId=${dbg.lastEntryId} credits=${dbg.creditsCount} debits=${dbg.debitsCount} last3=${dbg.last3Refs.join(',')} traceId=${dbg.lastTraceId}`);

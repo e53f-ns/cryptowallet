@@ -20,16 +20,19 @@
   - success: `[trace:<id>] telegram auth accepted...`
   - failure: `[trace:<id>] telegram initData rejected: <reason>`
 
-## Telegram device QA evidence
+## Device verification (pending)
 
 > Physical Telegram app capture required. Emulators/browser are not accepted for this proof.
 
-Required files:
-- `artifacts/tg-ios-qr-scan.mp4` (or `.gif`)
-- `artifacts/tg-android-qr-scan.mp4` (or `.gif`)
+Pending artifacts:
+- `tg-ios-qr-scan.mp4` (or `.gif`)
+- `tg-android-qr-scan.mp4` (or `.gif`)
+- device model + Telegram version for each platform
 
 Device matrix:
 | Platform | Device model | Telegram version | QR scan in Mini App | Notes |
 |---|---|---|---|---|
 | iOS | TODO | TODO | TODO | TODO |
 | Android | TODO | TODO | TODO | TODO |
+
+Note: when real devices are available, add these files/values only; no code changes required.

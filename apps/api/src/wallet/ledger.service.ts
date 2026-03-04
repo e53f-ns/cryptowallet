@@ -64,7 +64,7 @@ export class LedgerService {
         // Get current balance from last entry
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { balance: true },
         });
 
@@ -123,7 +123,7 @@ export class LedgerService {
       const result = await this.withWalletTx(userId, walletId, async (tx) => {
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { balance: true },
         });
 
@@ -181,7 +181,7 @@ export class LedgerService {
 
     const lastEntry = await this.prisma.ledgerEntry.findFirst({
       where: { userId, walletId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { balance: true },
     });
 
@@ -209,7 +209,7 @@ export class LedgerService {
       const result = await this.withWalletTx(userId, walletId, async (tx) => {
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { balance: true },
         });
 
@@ -293,7 +293,7 @@ export class LedgerService {
       const result = await this.withWalletTx(userId, walletId, async (tx) => {
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { balance: true },
         });
 
@@ -347,7 +347,7 @@ export class LedgerService {
       await this.withWalletTx(userId, walletId, async (tx) => {
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { balance: true },
         });
         const currentBalance = lastEntry ? Number(lastEntry.balance) : 0;

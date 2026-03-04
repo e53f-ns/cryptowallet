@@ -181,7 +181,7 @@ export class SettlementController {
       if (holdEntry) {
         const lastEntry = await prisma.ledgerEntry.findFirst({
           where: { userId: transaction.userId, walletId: holdEntry.walletId },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { balance: true },
         });
 
@@ -220,7 +220,7 @@ export class SettlementController {
     if (holdEntry) {
       const lastEntry = await prisma.ledgerEntry.findFirst({
         where: { userId: transaction.userId, walletId: holdEntry.walletId },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: { balance: true },
       });
 

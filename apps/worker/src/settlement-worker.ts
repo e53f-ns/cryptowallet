@@ -209,7 +209,7 @@ async function settleSuccess(paymentId: string, job: SettlementJob, fiatTxId: st
     // Audit: SETTLE entry
     const lastEntry = await tx.ledgerEntry.findFirst({
       where: { userId: job.userId, walletId: job.walletId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { balance: true },
     });
     const balance = lastEntry ? Number(lastEntry.balance) : 0;
@@ -289,7 +289,7 @@ async function reversePayment(
         // Create RELEASE entry (restore balance)
         const lastEntry = await tx.ledgerEntry.findFirst({
           where: { userId, walletId: holdEntry.walletId },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { balance: true },
         });
         const balance = lastEntry ? Number(lastEntry.balance) : 0;

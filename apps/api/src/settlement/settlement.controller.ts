@@ -21,6 +21,7 @@ const prisma = new PrismaClient();
 const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localhost:6379');
 
 const MAX_WEBHOOK_AGE_MS = 300_000; // 5 minutes replay window
+const WEBHOOK_DEDUPE_TTL_SEC = 60 * 60 * 24 * 2; // 48h
 
 @ApiTags('Settlement')
 @Controller('webhook')
@@ -50,17 +51,7 @@ export class SettlementController {
     this.logger.log(`[Webhook][trace:${traceId}] Received: ${webhookId}`);
 
     try {
-      // 1. Replay protection
-      if (timestamp) {
-        const webhookTime = parseInt(timestamp) * 1000;
-        if (isNaN(webhookTime) || Date.now() - webhookTime > MAX_WEBHOOK_AGE_MS) {
-          this.logger.warn(`[Webhook] Replay rejected: ${webhookId} (age: ${Date.now() - webhookTime}ms)`);
-          await this.auditWebhook(webhookId, 'REJECTED', 'Replay protection', req.body);
-          return res.status(HttpStatus.BAD_REQUEST).json({ error: 'Webhook too old' });
-        }
-      }
-
-      // 2. Signature verification
+      // 1. Signature verification
       const provider = getPayoutProvider();
       const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
       const headers = Object.fromEntries(
@@ -68,34 +59,43 @@ export class SettlementController {
       );
 
       if (!provider.verifySignature(headers, rawBody)) {
-        this.logger.warn(`[Webhook] Invalid signature: ${webhookId}`);
+        this.logger.warn(`[Webhook][trace:${traceId}] Invalid signature: ${webhookId}`);
         await this.auditWebhook(webhookId, 'REJECTED', 'Invalid signature', req.body);
         return res.status(HttpStatus.UNAUTHORIZED).json({ error: 'Invalid signature' });
       }
 
-      // 3. Deduplication (Redis SETNX)
-      const dedupeKey = `webhook:${webhookId}`;
-      const isNew = await redis.set(dedupeKey, '1', 'EX', 86400, 'NX'); // 24h TTL
-      if (!isNew) {
-        this.logger.log(`[Webhook] Duplicate ignored: ${webhookId}`);
-        await this.auditWebhook(webhookId, 'DUPLICATE', null, req.body);
-        return res.status(HttpStatus.OK).json({ status: 'duplicate' });
-      }
-
-      // 4. Parse webhook payload
+      // 2. Parse webhook payload
       const payload = await provider.parseWebhook(headers, req.body);
       if (!payload) {
-        this.logger.warn(`[Webhook] Unparseable: ${webhookId}`);
+        this.logger.warn(`[Webhook][trace:${traceId}] Unparseable: ${webhookId}`);
         await this.auditWebhook(webhookId, 'PARSE_ERROR', null, req.body);
-        await redis.del(dedupeKey); // Allow retry
         return res.status(HttpStatus.BAD_REQUEST).json({ error: 'Cannot parse webhook' });
+      }
+
+      // 3. Replay protection (header or payload timestamp, drift <= 5 min)
+      const tsSeconds = Number(timestamp || payload.eventTimestamp || 0);
+      const webhookTime = tsSeconds * 1000;
+      const driftMs = Math.abs(Date.now() - webhookTime);
+      if (!tsSeconds || isNaN(webhookTime) || driftMs > MAX_WEBHOOK_AGE_MS) {
+        this.logger.warn(`[Webhook][trace:${traceId}] Replay rejected: ${webhookId} drift=${driftMs}ms eventId=${payload.eventId}`);
+        await this.auditWebhook(webhookId, 'REJECTED', 'Replay protection', req.body, payload);
+        return res.status(HttpStatus.BAD_REQUEST).json({ error: 'Webhook timestamp outside replay window' });
+      }
+
+      // 4. Deduplication by provider event identity (not by external header id)
+      const dedupeKey = `webhook:event:${provider.name}:${payload.eventId}`;
+      const isNew = await redis.set(dedupeKey, '1', 'EX', WEBHOOK_DEDUPE_TTL_SEC, 'NX');
+      if (!isNew) {
+        this.logger.log(`[Webhook][trace:${traceId}] Duplicate ignored: eventId=${payload.eventId}`);
+        await this.auditWebhook(webhookId, 'DUPLICATE', null, req.body, payload);
+        return res.status(HttpStatus.OK).json({ status: 'duplicate' });
       }
 
       // 5. Process
       await this.processWebhookPayload(payload, webhookId, traceId);
 
       await this.auditWebhook(webhookId, 'PROCESSED', null, req.body, payload);
-      this.logger.log(`[Webhook] Processed: ${webhookId} → ${payload.status} (${Date.now() - startTime}ms)`);
+      this.logger.log(`[Webhook][trace:${traceId}] Processed: eventId=${payload.eventId} ${payload.status} (${Date.now() - startTime}ms)`);
 
       return res.status(HttpStatus.OK).json({ status: 'ok' });
     } catch (err: any) {

@@ -1,3 +1,5 @@
+import * as crypto from 'crypto';
+
 /**
  * Settlement Adapter Layer
  *
@@ -48,6 +50,8 @@ export interface PayoutResult {
 }
 
 export interface WebhookPayload {
+  eventId: string;
+  eventTimestamp: number; // unix seconds
   providerTxId: string;
   status: PayoutStatus;
   amount: number;
@@ -93,6 +97,7 @@ export class StubPayoutProvider implements IPayoutProvider {
 
   private store = new Map<string, PayoutResult>();
   private idempotencyStore = new Map<string, PayoutResult>();
+  private webhookSecret = process.env.PAYOUT_WEBHOOK_SECRET || process.env.SUMSUB_WEBHOOK_SECRET || '';
 
   async createPayout(req: CreatePayoutRequest): Promise<PayoutResult> {
     // Idempotency: same paymentId → same result
@@ -138,7 +143,11 @@ export class StubPayoutProvider implements IPayoutProvider {
 
   async parseWebhook(headers: Record<string, string>, body: any): Promise<WebhookPayload | null> {
     if (!body?.providerTxId) return null;
+    const eventId = String(body.eventId || `${body.providerTxId}:${body.status || PayoutStatus.COMPLETED}:${body.amount || 0}`);
+    const eventTimestamp = Number(body.timestamp || headers['x-webhook-timestamp'] || Math.floor(Date.now() / 1000));
     return {
+      eventId,
+      eventTimestamp,
       providerTxId: body.providerTxId,
       status: body.status || PayoutStatus.COMPLETED,
       amount: body.amount || 0,
@@ -147,8 +156,21 @@ export class StubPayoutProvider implements IPayoutProvider {
     };
   }
 
-  verifySignature(): boolean {
-    return true; // Stub always passes
+  verifySignature(headers: Record<string, string>, rawBody: string): boolean {
+    if (!this.webhookSecret) return false;
+    const signature = headers['x-webhook-signature'] || headers['x-signature'];
+    if (!signature) return false;
+
+    const expected = crypto
+      .createHmac('sha256', this.webhookSecret)
+      .update(rawBody)
+      .digest('hex');
+
+    try {
+      return crypto.timingSafeEqual(Buffer.from(String(signature)), Buffer.from(expected));
+    } catch {
+      return false;
+    }
   }
 
   async getPoolBalance(): Promise<number> {
@@ -193,8 +215,16 @@ export class TinkoffPayoutProvider implements IPayoutProvider {
 
   async parseWebhook(headers: Record<string, string>, body: any): Promise<WebhookPayload | null> {
     if (!this.verifySignature(headers, JSON.stringify(body))) return null;
-    // TODO: Map Tinkoff webhook fields to WebhookPayload
-    return null;
+    // TODO: Map real Tinkoff webhook fields to WebhookPayload
+    if (!body?.providerTxId) return null;
+    return {
+      eventId: String(body.eventId || body.providerTxId),
+      eventTimestamp: Number(body.timestamp || Math.floor(Date.now() / 1000)),
+      providerTxId: body.providerTxId,
+      status: body.status || PayoutStatus.PROCESSING,
+      amount: Number(body.amount || 0),
+      raw: body,
+    };
   }
 
   verifySignature(headers: Record<string, string>, rawBody: string): boolean {

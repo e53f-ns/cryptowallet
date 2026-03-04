@@ -81,9 +81,16 @@ async function createLedgerEntry(
   const cur = last ? Number(last.balance) : 0;
   const newBal = type === 'CREDIT' ? cur + amount : cur - amount;
 
-  await prisma.ledgerEntry.create({
-    data: { userId, walletId, type, amount, balance: newBal, reference, metadata },
-  });
+  try {
+    await prisma.ledgerEntry.create({
+      data: { userId, walletId, type, amount, balance: newBal, reference, metadata },
+    });
+  } catch (err: any) {
+    if (err?.code === 'P2002') {
+      throw new Error(`P2002 duplicate reference=${reference}`);
+    }
+    throw err;
+  }
   return newBal;
 }
 
@@ -106,6 +113,33 @@ async function computeBalance(userId: string, walletId: string): Promise<number>
     _sum: { amount: true },
   });
   return Number(credits._sum.amount || 0) - Number(debits._sum.amount || 0);
+}
+
+async function getLedgerDebug(userId: string, walletId: string) {
+  const [last, credits, debits, last3] = await Promise.all([
+    prisma.ledgerEntry.findFirst({
+      where: { userId, walletId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, reference: true, metadata: true, balance: true },
+    }),
+    prisma.ledgerEntry.aggregate({ where: { userId, walletId, type: 'CREDIT' }, _sum: { amount: true }, _count: true }),
+    prisma.ledgerEntry.aggregate({ where: { userId, walletId, type: 'DEBIT' }, _sum: { amount: true }, _count: true }),
+    prisma.ledgerEntry.findMany({
+      where: { userId, walletId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 3,
+      select: { reference: true, metadata: true },
+    }),
+  ]);
+
+  return {
+    lastEntryId: last?.id || null,
+    lastBalance: Number(last?.balance || 0),
+    creditsCount: credits._count,
+    debitsCount: debits._count,
+    last3Refs: last3.map((x) => x.reference),
+    lastTraceId: (last?.metadata as any)?.traceId || (last3[0]?.metadata as any)?.traceId || null,
+  };
 }
 
 async function verifyInvariant(userId: string, walletId: string, label: string) {
@@ -201,16 +235,36 @@ async function run() {
     let expectedBalance = 0;
 
     for (let i = 0; i < 100; i++) {
+      const traceId = `seq-trace-${i}`;
+      const depRef = `seq_dep_${i}_${Date.now()}_${Math.random()}`;
+
       // Deposit 10
-      await createLedgerEntry(u.id, u.walletId, 'CREDIT', 10, `seq_dep_${i}_${Date.now()}_${Math.random()}`);
+      await createLedgerEntry(u.id, u.walletId, 'CREDIT', 10, depRef, { traceId });
       expectedBalance += 10;
+
+      let holdRef: string | null = null;
+      let settleRef: string | null = null;
 
       // Pay 3 (if sufficient)
       if (expectedBalance >= 3) {
         const pid = `seq_pay_${i}_${Date.now()}_${Math.random()}`;
-        await createLedgerEntry(u.id, u.walletId, 'DEBIT', 3, `hold:${pid}`, { subtype: 'HOLD' });
-        await createLedgerEntry(u.id, u.walletId, 'DEBIT', 0, `settle:${pid}`, { subtype: 'SETTLE' });
+        holdRef = `hold:${pid}`;
+        settleRef = `settle:${pid}`;
+
+        await createLedgerEntry(u.id, u.walletId, 'DEBIT', 3, holdRef, { subtype: 'HOLD', traceId });
+        await createLedgerEntry(u.id, u.walletId, 'DEBIT', 0, settleRef, { subtype: 'SETTLE', traceId });
         expectedBalance -= 3;
+      }
+
+      const computed = await computeBalance(u.id, u.walletId);
+      const dbg = await getLedgerDebug(u.id, u.walletId);
+
+      console.log(`[SEQ] cycle=${i} expected=${expectedBalance} computed=${computed} lastEntryId=${dbg.lastEntryId} credits=${dbg.creditsCount} debits=${dbg.debitsCount} last3=${dbg.last3Refs.join(',')} traceId=${dbg.lastTraceId}`);
+
+      if (Math.abs(computed - expectedBalance) > 0.0001) {
+        throw new Error(
+          `Sequential drift first mismatch at cycle=${i} expected=${expectedBalance} computed=${computed} refs dep=${depRef} hold=${holdRef} settle=${settleRef} last3=${dbg.last3Refs.join(',')} traceId=${dbg.lastTraceId}`,
+        );
       }
     }
 

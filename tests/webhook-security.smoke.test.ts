@@ -11,7 +11,8 @@ function assert(cond: unknown, msg: string) {
   process.env.PAYOUT_WEBHOOK_SECRET = process.env.PAYOUT_WEBHOOK_SECRET || 'whsec_test_123';
 
   const provider = getPayoutProvider();
-  const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localhost:6379');
+  if (!process.env.REDIS_URL) throw new Error('REDIS_URL environment variable is required');
+  const redis = new Redis(process.env.REDIS_URL);
 
   const payload = {
     eventId: 'evt_smoke_1',

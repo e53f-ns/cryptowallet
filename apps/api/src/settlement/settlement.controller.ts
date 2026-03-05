@@ -14,11 +14,8 @@ import { Request, Response } from 'express';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { getPayoutProvider, PayoutStatus, WebhookPayload } from './settlement-adapter';
 import { SettlementService } from './settlement.service';
-import { PrismaClient } from '@prisma/client';
-import Redis from 'ioredis';
-
-const prisma = new PrismaClient();
-const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localhost:6379');
+import { PrismaService } from '../common/prisma.service';
+import { RedisService } from '../common/redis.service';
 
 const MAX_WEBHOOK_AGE_MS = 300_000; // 5 minutes replay window
 const WEBHOOK_DEDUPE_TTL_SEC = 60 * 60 * 24 * 2; // 48h
@@ -28,7 +25,11 @@ const WEBHOOK_DEDUPE_TTL_SEC = 60 * 60 * 24 * 2; // 48h
 export class SettlementController {
   private readonly logger = new Logger(SettlementController.name);
 
-  constructor(private readonly settlementService: SettlementService) {}
+  constructor(
+    private readonly settlementService: SettlementService,
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+  ) {}
 
   /**
    * Webhook Gateway — receives callbacks from payout providers.
@@ -84,7 +85,7 @@ export class SettlementController {
 
       // 4. Deduplication by provider event identity (not by external header id)
       const dedupeKey = `webhook:event:${provider.name}:${payload.eventId}`;
-      const isNew = await redis.set(dedupeKey, '1', 'EX', WEBHOOK_DEDUPE_TTL_SEC, 'NX');
+      const isNew = await this.redis.setnx(dedupeKey, '1', WEBHOOK_DEDUPE_TTL_SEC);
       if (!isNew) {
         this.logger.log(`[Webhook][trace:${traceId}] Duplicate ignored: eventId=${payload.eventId}`);
         await this.auditWebhook(webhookId, 'DUPLICATE', null, req.body, payload);
@@ -115,7 +116,7 @@ export class SettlementController {
     const webhookId = `kyc_${Date.now()}`;
     const dedupeKey = `webhook:kyc:${req.body?.externalUserId}:${req.body?.reviewStatus}`;
 
-    const isNew = await redis.set(dedupeKey, '1', 'EX', 86400, 'NX');
+    const isNew = await this.redis.setnx(dedupeKey, '1', 86400);
     if (!isNew) {
       return res.status(HttpStatus.OK).json({ status: 'duplicate' });
     }
@@ -140,7 +141,7 @@ export class SettlementController {
 
   private async processWebhookPayload(payload: WebhookPayload, webhookId: string, traceId: string) {
     // Find our transaction by providerTxId
-    const transaction = await prisma.transaction.findFirst({
+    const transaction = await this.prisma.transaction.findFirst({
       where: {
         metadata: { path: ['providerTxId'], equals: payload.providerTxId },
       },
@@ -159,7 +160,7 @@ export class SettlementController {
 
     // Update based on provider status
     if (payload.status === PayoutStatus.COMPLETED) {
-      await prisma.transaction.update({
+      await this.prisma.transaction.update({
         where: { id: transaction.id },
         data: {
           status: 'COMPLETED',
@@ -174,18 +175,18 @@ export class SettlementController {
       });
 
       // Create SETTLE ledger entry
-      const holdEntry = await prisma.ledgerEntry.findFirst({
+      const holdEntry = await this.prisma.ledgerEntry.findFirst({
         where: { reference: `hold:${transaction.id}` },
       });
 
       if (holdEntry) {
-        const lastEntry = await prisma.ledgerEntry.findFirst({
+        const lastEntry = await this.prisma.ledgerEntry.findFirst({
           where: { userId: transaction.userId, walletId: holdEntry.walletId },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { balance: true },
         });
 
-        await prisma.ledgerEntry.create({
+        await this.prisma.ledgerEntry.create({
           data: {
             userId: transaction.userId,
             walletId: holdEntry.walletId,
@@ -204,7 +205,9 @@ export class SettlementController {
       }
 
       // Invalidate balance cache
-      await redis.del(`balance:${transaction.userId}:*`).catch(() => {});
+      if (holdEntry) {
+        await this.redis.del(`balance:${transaction.userId}:${holdEntry.walletId}`).catch(() => {});
+      }
 
     } else if (payload.status === PayoutStatus.FAILED) {
       // Reverse the hold
@@ -213,18 +216,18 @@ export class SettlementController {
   }
 
   private async reverseViaWebhook(transaction: any, payload: WebhookPayload, webhookId: string, traceId: string) {
-    const holdEntry = await prisma.ledgerEntry.findFirst({
+    const holdEntry = await this.prisma.ledgerEntry.findFirst({
       where: { reference: `hold:${transaction.id}` },
     });
 
     if (holdEntry) {
-      const lastEntry = await prisma.ledgerEntry.findFirst({
+      const lastEntry = await this.prisma.ledgerEntry.findFirst({
         where: { userId: transaction.userId, walletId: holdEntry.walletId },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: { balance: true },
       });
 
-      await prisma.ledgerEntry.create({
+      await this.prisma.ledgerEntry.create({
         data: {
           userId: transaction.userId,
           walletId: holdEntry.walletId,
@@ -242,7 +245,7 @@ export class SettlementController {
       }).catch(() => {});
     }
 
-    await prisma.transaction.update({
+    await this.prisma.transaction.update({
       where: { id: transaction.id },
       data: {
         status: 'CANCELLED',
@@ -261,13 +264,13 @@ export class SettlementController {
     webhookId: string, result: string, detail: string | null,
     rawPayload: any, parsed?: WebhookPayload,
   ) {
-    await redis.lpush('audit:webhooks', JSON.stringify({
+    await this.redis.lpush('audit:webhooks', JSON.stringify({
       webhookId,
       result,
       detail,
       providerTxId: parsed?.providerTxId,
       timestamp: new Date().toISOString(),
     }));
-    await redis.ltrim('audit:webhooks', 0, 9999); // Keep last 10K
+    await this.redis.ltrim('audit:webhooks', 0, 9999); // Keep last 10K
   }
 }

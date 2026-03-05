@@ -14,15 +14,17 @@ import {
   PayoutMethod,
   WebhookPayload,
 } from './settlement-adapter';
-import { PrismaClient } from '@prisma/client';
-import Redis from 'ioredis';
-
-const prisma = new PrismaClient();
-const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localhost:6379');
+import { PrismaService } from '../common/prisma.service';
+import { RedisService } from '../common/redis.service';
 
 @Injectable()
 export class SettlementService {
   private readonly logger = new Logger(SettlementService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+  ) {}
 
   /**
    * Execute a payout via the configured provider.
@@ -32,7 +34,7 @@ export class SettlementService {
     const provider = getPayoutProvider();
 
     // Idempotency check in our DB
-    const existing = await prisma.transaction.findUnique({ where: { id: paymentId } });
+    const existing = await this.prisma.transaction.findUnique({ where: { id: paymentId } });
     if (existing && ['COMPLETED', 'CANCELLED'].includes(existing.status)) {
       this.logger.warn(`Payout ${paymentId} already terminal: ${existing.status}`);
       return {
@@ -53,7 +55,7 @@ export class SettlementService {
     const result = await provider.createPayout(req);
 
     // Store provider reference
-    await prisma.transaction.update({
+    await this.prisma.transaction.update({
       where: { id: paymentId },
       data: {
         metadata: {
@@ -87,7 +89,7 @@ export class SettlementService {
 
     const balance = await provider.getPoolBalance();
     // Cache it
-    await redis.set('fiat_pool:balance', balance.toString(), 'EX', 300); // 5 min TTL
+    await this.redis.set('fiat_pool:balance', balance.toString(), 300); // 5 min TTL
     return balance;
   }
 

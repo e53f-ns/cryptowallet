@@ -1,5 +1,6 @@
 import { Routes, Route } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import Home from './pages/Home';
 import Dashboard from './pages/Dashboard';
 import Deposit from './pages/Deposit';
 import History from './pages/History';
@@ -38,7 +39,8 @@ export default function App() {
   return (
     <Layout>
       <Routes>
-        <Route path="/" element={<Dashboard />} />
+        <Route path="/" element={<Home />} />
+        <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/deposit/:network" element={<Deposit />} />
         <Route path="/history" element={<History />} />
         <Route path="/pay" element={<Pay />} />

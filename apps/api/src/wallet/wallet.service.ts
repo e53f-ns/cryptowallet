@@ -84,7 +84,7 @@ export class WalletService {
       keyName = generated.keyName;
       this.logger.log(`Generated Vault-backed ${networkEnum} address for user ${userId}: ${address}`);
     } else {
-      if ((process.env.NODE_ENV || 'development') === 'production') {
+      if (process.env.NODE_ENV === 'production') {
         throw new Error('Vault unavailable: address generation is forbidden in production');
       }
 

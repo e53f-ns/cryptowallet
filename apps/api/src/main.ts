@@ -5,8 +5,17 @@ import { randomUUID } from 'crypto';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 
+function requireNodeEnv(): string {
+  const env = process.env.NODE_ENV;
+  if (!env) {
+    console.error('FATAL: NODE_ENV is not set. Set it to "production", "staging", or "development" explicitly.');
+    process.exit(1);
+  }
+  return env;
+}
+
 function runPreflightOrThrow() {
-  const env = process.env.NODE_ENV || 'development';
+  const env = requireNodeEnv();
   if (env !== 'production') return;
 
   const errors: string[] = [];

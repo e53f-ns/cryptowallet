@@ -61,7 +61,7 @@ export class VaultService implements OnModuleInit {
       this.logger.log('Vault connected and engines ready');
     } catch (err) {
       const msg = `Vault not available: ${(err as Error).message}`;
-      if ((process.env.NODE_ENV || 'development') === 'production') {
+      if (process.env.NODE_ENV === 'production') {
         this.logger.error(`${msg}. FAIL-FAST in production.`);
         throw new Error('Vault is required in production');
       }

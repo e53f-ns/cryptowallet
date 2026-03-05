@@ -15,6 +15,7 @@ import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { getPayoutProvider, PayoutStatus, WebhookPayload } from './settlement-adapter';
 import { SettlementService } from './settlement.service';
 import { LedgerService } from '../wallet/ledger.service';
+import { AuditService } from '../common/audit.service';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 
@@ -29,6 +30,7 @@ export class SettlementController {
   constructor(
     private readonly settlementService: SettlementService,
     private readonly ledger: LedgerService,
+    private readonly audit: AuditService,
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
   ) {}
@@ -243,13 +245,17 @@ export class SettlementController {
     webhookId: string, result: string, detail: string | null,
     rawPayload: any, parsed?: WebhookPayload,
   ) {
-    await this.redis.lpush('audit:webhooks', JSON.stringify({
-      webhookId,
-      result,
+    await this.audit.record({
+      category: 'WEBHOOK',
+      action: result,
+      entityId: webhookId,
+      actor: 'provider',
       detail,
-      providerTxId: parsed?.providerTxId,
-      timestamp: new Date().toISOString(),
-    }));
-    await this.redis.ltrim('audit:webhooks', 0, 9999); // Keep last 10K
+      metadata: {
+        providerTxId: parsed?.providerTxId,
+        eventId: parsed?.eventId,
+        rawPayload,
+      },
+    });
   }
 }

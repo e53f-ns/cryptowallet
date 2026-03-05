@@ -226,6 +226,23 @@ model WithdrawalMethod {
   @@index([userId])
 }
 
+// ==================== AUDIT EVENTS ====================
+
+model AuditEvent {
+  id        String   @id @default(uuid())
+  category  String   // WEBHOOK, ADMIN
+  action    String   // PROCESSED, REJECTED, DUPLICATE, ERROR, MARK_SETTLED, REVERSE …
+  entityId  String?  // paymentId / webhookId — the entity this event is about
+  actor     String?  // adminId, provider name, system
+  detail    String?  // human-readable note / error message
+  metadata  Json?    // arbitrary structured payload (raw webhook body, etc.)
+  createdAt DateTime @default(now())
+
+  @@index([category, entityId])
+  @@index([createdAt])
+  @@index([entityId])
+}
+
 // ==================== EXCHANGE RATES ====================
 
 model ExchangeRate {

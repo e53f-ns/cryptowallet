@@ -17,6 +17,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { AdminRoleGuard } from '../common/guards/admin-role.guard';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
+import { AuditService } from '../common/audit.service';
 
 @ApiTags('Admin')
 @ApiBearerAuth()
@@ -28,6 +29,7 @@ export class AdminController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly audit: AuditService,
   ) {}
 
   // ============ RECONCILIATION REPORT ============
@@ -291,15 +293,14 @@ export class AdminController {
       orderBy: { createdAt: 'asc' },
     });
 
-    // Get admin actions from audit log
-    const auditRaw = await this.redis.lrange(`audit:admin:${paymentId}`, 0, -1);
-    const adminActions = auditRaw.map(r => JSON.parse(r));
+    // Get admin actions from audit log (PostgreSQL)
+    const adminActions = await this.audit.findByEntity(paymentId, 'ADMIN');
 
-    // Get webhook history
-    const webhookRaw = await this.redis.lrange('audit:webhooks', 0, -1);
-    const webhooks = webhookRaw
-      .map(r => JSON.parse(r))
-      .filter((w: any) => w.providerTxId === (payment.metadata as any)?.providerTxId);
+    // Get webhook history (PostgreSQL)
+    const providerTxId = (payment.metadata as any)?.providerTxId;
+    const webhooks = providerTxId
+      ? await this.audit.findWebhooksByProviderTxId(providerTxId)
+      : [];
 
     const timeline = [
       { time: payment.createdAt, event: 'CREATED', details: { type: payment.type, amount: payment.amount } },
@@ -546,21 +547,20 @@ export class AdminController {
   @Get('audit/:paymentId')
   @ApiOperation({ summary: 'Admin action audit log for a payment' })
   async getAuditLog(@Param('paymentId') paymentId: string) {
-    const raw = await this.redis.lrange(`audit:admin:${paymentId}`, 0, -1);
-    return { paymentId, actions: raw.map(r => JSON.parse(r)) };
+    const actions = await this.audit.findByEntity(paymentId, 'ADMIN');
+    return { paymentId, actions };
   }
 
   // ============ PRIVATE ============
 
   private async auditAction(paymentId: string, action: string, details: any) {
-    const entry = {
-      paymentId,
+    await this.audit.record({
+      category: 'ADMIN',
       action,
-      ...details,
-      timestamp: new Date().toISOString(),
-    };
-    await this.redis.lpush(`audit:admin:${paymentId}`, JSON.stringify(entry));
-    await this.redis.lpush('audit:admin:all', JSON.stringify(entry));
-    await this.redis.ltrim('audit:admin:all', 0, 9999);
+      entityId: paymentId,
+      actor: details.adminId,
+      detail: details.reason,
+      metadata: details,
+    });
   }
 }

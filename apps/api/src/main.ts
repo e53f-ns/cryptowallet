@@ -39,6 +39,10 @@ function runPreflightOrThrow() {
     errors.push('SUMSUB_WEBHOOK_SECRET is required in production');
   }
 
+  if (!process.env.TELEGRAM_BOT_TOKEN) {
+    errors.push('TELEGRAM_BOT_TOKEN is required in production');
+  }
+
   if (errors.length) {
     throw new Error(`Preflight failed:\n- ${errors.join('\n- ')}`);
   }

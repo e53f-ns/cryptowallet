@@ -11,7 +11,7 @@ interface TelegramUser {
 
 @Injectable()
 export class TelegramService {
-  private readonly botToken = process.env.TELEGRAM_BOT_TOKEN || '';
+  private readonly botToken = process.env.TELEGRAM_BOT_TOKEN!;
 
   validateInitData(initData: string): TelegramUser | null {
     const result = this.validateInitDataDetailed(initData);

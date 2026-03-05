@@ -366,7 +366,8 @@ export default function Pay() {
     margin: '0 auto',
     height: '100vh',
     background: colors.background,
-    overflow: 'hidden',
+    overflowX: 'hidden',
+    overflowY: 'auto',
   };
 
   const closeBtnStyle: CSSProperties = {
@@ -503,7 +504,7 @@ export default function Pay() {
 
           {/* Bottom hint + manual input */}
           <div style={{
-            padding: `${spacing[6]}px ${spacing[6]}px`,
+            padding: `${spacing[4]}px ${spacing[4]}px`,
             paddingBottom: bottomPad,
             background: colors.background,
             display: 'flex',
@@ -553,7 +554,7 @@ export default function Pay() {
             flex: 1,
             display: 'flex',
             flexDirection: 'column',
-            padding: spacing[6],
+            padding: spacing[4],
             paddingTop: spacing[8],
           }}>
             {/* Recipient */}
@@ -682,7 +683,7 @@ export default function Pay() {
           alignItems: 'center',
           justifyContent: 'center',
           gap: spacing[6],
-          padding: spacing[6],
+          padding: spacing[4],
         }}>
           <div className="ds-animate-glow" style={{
             width: 80,
@@ -719,7 +720,7 @@ export default function Pay() {
           alignItems: 'center',
           justifyContent: 'center',
           gap: spacing[4],
-          padding: spacing[6],
+          padding: spacing[4],
         }}>
           {/* Animated check icon */}
           <div className="ds-animate-pop">
@@ -799,7 +800,7 @@ export default function Pay() {
           alignItems: 'center',
           justifyContent: 'center',
           gap: spacing[4],
-          padding: spacing[6],
+          padding: spacing[4],
         }}>
           <div className="ds-animate-pop" style={{
             width: 64,

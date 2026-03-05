@@ -52,6 +52,8 @@ const MOCK_USER = { name: 'Алексей', avatar: '' };
 
 const MOCK_BALANCE = { usdt: 1284.50, rub: 118_974 };
 
+const MOCK_RATE = { usdtRub: 92.5, change24h: +1.2 };
+
 const MOCK_TRANSACTIONS = [
   {
     id: '1',
@@ -313,31 +315,30 @@ export default function Home() {
     gap: spacing[2],
   };
 
-  const actionBtnStyle = (color: string, isCta = false): CSSProperties => ({
+  const actionBtnStyle = (isCta = false): CSSProperties => ({
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     gap: spacing[2],
     padding: `${spacing[3]}px ${spacing[1]}px`,
-    background: isCta ? gradients.primary : colors.surface,
-    border: isCta ? 'none' : `1px solid ${colors.border}`,
+    background: isCta ? gradients.primary : colors.surface2,
+    border: `1px solid ${isCta ? 'rgba(61,43,168,0.5)' : colors.border}`,
     borderRadius: radii.lg,
     cursor: 'pointer',
     WebkitTapHighlightColor: 'transparent',
     boxShadow: isCta ? shadows.button : 'none',
     transition: 'transform 150ms ease',
-    color: isCta ? colors.white : color,
   });
 
-  const actionIconWrapStyle = (color: string, isCta: boolean): CSSProperties => ({
+  const actionIconWrapStyle = (isCta: boolean): CSSProperties => ({
     width: 44,
     height: 44,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.md,
-    background: isCta ? 'rgba(255,255,255,0.15)' : `${color}12`,
-    color: isCta ? colors.white : color,
+    background: isCta ? 'rgba(255,255,255,0.15)' : 'rgba(255,255,255,0.06)',
+    color: colors.white,
   });
 
   const sectionHeaderStyle: CSSProperties = {
@@ -361,10 +362,10 @@ export default function Home() {
   // ─── Render ──────────────────────────────────────────────────────────────
 
   const actions = [
-    { icon: <DepositIcon />, label: 'Пополнить', color: '#34D399', path: '/deposit/TRON_USDT', cta: false },
-    { icon: <QRIcon />, label: 'Оплатить', color: '#818CF8', path: '/pay', cta: true },
-    { icon: <WithdrawIcon />, label: 'Вывести', color: '#F87171', path: '/withdraw', cta: false },
-    { icon: <HistoryIcon />, label: 'История', color: '#FBBF24', path: '/history', cta: false },
+    { icon: <DepositIcon />, label: 'Пополнить', path: '/deposit/TRON_USDT', cta: false },
+    { icon: <QRIcon />, label: 'Оплатить', path: '/pay', cta: true },
+    { icon: <WithdrawIcon />, label: 'Вывести', path: '/withdraw', cta: false },
+    { icon: <HistoryIcon />, label: 'История', path: '/history', cta: false },
   ];
 
   return (
@@ -402,9 +403,18 @@ export default function Home() {
 
       {/* ── Balance Card ── */}
       <FadeUp delay={80}>
-        <Card variant="glass" glow padding={6} style={{ position: 'relative', overflow: 'hidden' }}>
-          <GlowOrb color={colors.primaryLight} size={160} top={-40} right={-30} delay={0} />
-          <GlowOrb color="#6C5CE7" size={100} bottom={-20} left={-20} delay={2} />
+        <Card variant="glass" glow padding={6} style={{
+          position: 'relative',
+          overflow: 'hidden',
+          background: `linear-gradient(145deg, ${colors.surface2} 0%, ${colors.surface} 60%, rgba(39,24,126,0.12) 100%)`,
+          border: `1px solid rgba(255,255,255,0.08)`,
+          backdropFilter: glass.blur,
+          WebkitBackdropFilter: glass.blur,
+          boxShadow: `${shadows.glow}, inset 0 1px 0 rgba(255,255,255,0.04)`,
+        }}>
+          <GlowOrb color="#27187E" size={180} top={-50} right={-40} delay={0} />
+          <GlowOrb color="#6C5CE7" size={120} bottom={-30} left={-30} delay={2} />
+          <GlowOrb color="#27187E" size={80} top={20} left={60} delay={4} />
 
           <div style={balanceLabelStyle}>
             <Text size="xs" weight="semibold" color={colors.textMuted} style={{ letterSpacing: '0.5px', textTransform: 'uppercase' }}>
@@ -447,15 +457,15 @@ export default function Home() {
           {actions.map((a, i) => (
             <button
               key={i}
-              style={actionBtnStyle(a.color, a.cta)}
+              style={actionBtnStyle(a.cta)}
               onClick={() => navigate(a.path)}
               onTouchStart={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(0.95)'; }}
               onTouchEnd={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(1)'; }}
             >
-              <div style={actionIconWrapStyle(a.color, a.cta)}>
+              <div style={actionIconWrapStyle(a.cta)}>
                 {a.icon}
               </div>
-              <Text size="xs" weight="semibold" color={a.cta ? colors.white : colors.text}>
+              <Text size="xs" weight="semibold" color={colors.white}>
                 {a.label}
               </Text>
             </button>
@@ -544,6 +554,66 @@ export default function Home() {
           })}
         </div>
       )}
+
+      <Spacer size={6} />
+
+      {/* ── Rate Banner USDT/RUB ── */}
+      <FadeUp delay={520}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: `${spacing[4]}px ${spacing[4]}px`,
+            background: colors.surface2,
+            border: `1px solid ${colors.border}`,
+            borderRadius: radii.lg,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: spacing[3] }}>
+            <div style={{
+              width: 38,
+              height: 38,
+              borderRadius: radii.md,
+              background: 'rgba(39,24,126,0.15)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 18,
+            }}>
+              💱
+            </div>
+            <div>
+              <Text size="sm" weight="semibold">USDT / RUB</Text>
+              <Text size="xs" color={colors.textSecondary} style={{ display: 'block', marginTop: 2 }}>
+                Курс обновлён
+              </Text>
+            </div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <Text size="md" weight="bold" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {MOCK_RATE.usdtRub.toFixed(2)} ₽
+            </Text>
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              gap: 3,
+              marginTop: 2,
+            }}>
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                <path d="M6 2v8M3 5l3-3 3 3" stroke={colors.success} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <Text size="xs" weight="semibold" color={colors.success}>
+                +{MOCK_RATE.change24h}%
+              </Text>
+            </div>
+          </div>
+        </div>
+      </FadeUp>
+
+      {/* bottom padding for nav bar */}
+      <Spacer size={8} />
     </div>
   );
 }

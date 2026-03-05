@@ -24,11 +24,14 @@ export class KycService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
   ) {
+    if (!process.env.SUMSUB_WEBHOOK_SECRET) {
+      throw new Error('FATAL: SUMSUB_WEBHOOK_SECRET environment variable is not set. Refusing to start without webhook signature verification.');
+    }
     this.config = {
       appToken: process.env.SUMSUB_APP_TOKEN || '',
       secretKey: process.env.SUMSUB_SECRET_KEY || '',
       levelName: process.env.SUMSUB_LEVEL_NAME || 'basic-kyc-level',
-      webhookSecret: process.env.SUMSUB_WEBHOOK_SECRET || '',
+      webhookSecret: process.env.SUMSUB_WEBHOOK_SECRET,
     };
   }
 
@@ -103,16 +106,14 @@ export class KycService {
    * Events: applicantReviewed, applicantPending, applicantCreated, etc.
    */
   async processWebhook(body: any, signature: string): Promise<void> {
-    // Verify signature
-    if (this.config.webhookSecret) {
-      const expected = crypto
-        .createHmac('sha256', this.config.webhookSecret)
-        .update(JSON.stringify(body))
-        .digest('hex');
+    // Verify signature (webhookSecret is guaranteed at startup)
+    const expected = crypto
+      .createHmac('sha256', this.config.webhookSecret)
+      .update(JSON.stringify(body))
+      .digest('hex');
 
-      if (signature !== expected) {
-        throw new ForbiddenException('Invalid webhook signature');
-      }
+    if (signature !== expected) {
+      throw new ForbiddenException('Invalid webhook signature');
     }
 
     // Idempotency: check if we've processed this webhook

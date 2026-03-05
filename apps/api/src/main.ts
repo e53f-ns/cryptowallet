@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { randomUUID } from 'crypto';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 
 function runPreflightOrThrow() {
@@ -36,7 +37,10 @@ function runPreflightOrThrow() {
 
 async function bootstrap() {
   runPreflightOrThrow();
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
+
+  // Security headers
+  app.use(helmet());
 
   // TraceId middleware (ingress)
   app.use((req: any, res: any, next: any) => {

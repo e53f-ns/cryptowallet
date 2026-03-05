@@ -17,7 +17,11 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        await api.authTelegram();
+        const bypass = import.meta.env.DEV && import.meta.env.VITE_DEV_BYPASS_TELEGRAM_AUTH === 'true';
+
+        if (!bypass) {
+          await api.authTelegram();
+        }
       } catch (e: any) {
         setAuthError(e?.message || 'Auth failed');
       } finally {

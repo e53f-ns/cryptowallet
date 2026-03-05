@@ -54,6 +54,24 @@ const MOCK_PREVIEW: Preview = {
 
 const MOCK_BALANCE_AFTER = '1 270.92';
 
+// Height of bottom tab bar + extra breathing room
+const NAV_BAR_HEIGHT = 80;
+
+/** Returns total bottom inset: navbar + TG safe area */
+function useBottomPadding(): number {
+  const [extra, setExtra] = useState(0);
+  useEffect(() => {
+    try {
+      const tg = (window as any).Telegram?.WebApp;
+      const inset = tg?.safeAreaInset?.bottom ?? tg?.viewportStableHeight
+        ? 0
+        : 0;
+      setExtra(inset);
+    } catch {}
+  }, []);
+  return NAV_BAR_HEIGHT + extra;
+}
+
 // ─── Animated step wrapper ───────────────────────────────────────────────────
 
 function StepView({
@@ -337,6 +355,8 @@ export default function Pay() {
     scanLockRef.current = false;
   }
 
+  const bottomPad = useBottomPadding();
+
   // ─── Shared styles ────────────────────────────────────────────────────
 
   const pageStyle: CSSProperties = {
@@ -484,7 +504,7 @@ export default function Pay() {
           {/* Bottom hint + manual input */}
           <div style={{
             padding: `${spacing[6]}px ${spacing[6]}px`,
-            paddingBottom: `max(${spacing[8]}px, calc(env(safe-area-inset-bottom) + ${spacing[6]}px))`,
+            paddingBottom: bottomPad,
             background: colors.background,
             display: 'flex',
             flexDirection: 'column',
@@ -527,7 +547,7 @@ export default function Pay() {
       </StepView>
 
       {/* ─────────────────── STEP 2: CONFIRMATION ────────────────────── */}
-      <StepView visible={step === 'confirm'}>
+      <StepView visible={step === 'confirm'} style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
         {preview && (
           <div style={{
             flex: 1,
@@ -625,7 +645,7 @@ export default function Pay() {
               display: 'flex',
               flexDirection: 'column',
               gap: spacing[2],
-              paddingBottom: `max(${spacing[4]}px, env(safe-area-inset-bottom))`,
+              paddingBottom: bottomPad,
             }}>
               <Button
                 fullWidth
@@ -691,7 +711,7 @@ export default function Pay() {
         </div>
       </StepView>
 
-      <StepView visible={step === 'success'}>
+      <StepView visible={step === 'success'} style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
         <div style={{
           flex: 1,
           display: 'flex',
@@ -761,7 +781,7 @@ export default function Pay() {
 
           <div style={{
             width: '100%',
-            paddingBottom: `max(${spacing[4]}px, env(safe-area-inset-bottom))`,
+            paddingBottom: bottomPad,
           }}>
             <Button fullWidth size="lg" onClick={() => navigate('/')}>
               На главную
@@ -807,7 +827,7 @@ export default function Pay() {
             display: 'flex',
             flexDirection: 'column',
             gap: spacing[2],
-            paddingBottom: `max(${spacing[4]}px, env(safe-area-inset-bottom))`,
+            paddingBottom: bottomPad,
           }}>
             <Button fullWidth size="lg" onClick={handleRetry}>
               Попробовать снова

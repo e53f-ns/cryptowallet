@@ -14,6 +14,7 @@ import { Request, Response } from 'express';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { getPayoutProvider, PayoutStatus, WebhookPayload } from './settlement-adapter';
 import { SettlementService } from './settlement.service';
+import { LedgerService } from '../wallet/ledger.service';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 
@@ -27,6 +28,7 @@ export class SettlementController {
 
   constructor(
     private readonly settlementService: SettlementService,
+    private readonly ledger: LedgerService,
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
   ) {}
@@ -174,39 +176,26 @@ export class SettlementController {
         },
       });
 
-      // Create SETTLE ledger entry
+      // Create SETTLE ledger entry via LedgerService (advisory lock)
       const holdEntry = await this.prisma.ledgerEntry.findFirst({
         where: { reference: `hold:${transaction.id}` },
       });
 
       if (holdEntry) {
-        const lastEntry = await this.prisma.ledgerEntry.findFirst({
-          where: { userId: transaction.userId, walletId: holdEntry.walletId },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          select: { balance: true },
-        });
-
-        await this.prisma.ledgerEntry.create({
-          data: {
-            userId: transaction.userId,
-            walletId: holdEntry.walletId,
-            type: 'DEBIT',
-            amount: 0,
-            balance: Number(lastEntry?.balance || 0),
-            reference: `settle:${transaction.id}`,
-            metadata: {
-              subtype: 'SETTLE',
-              providerTxId: payload.providerTxId,
-              webhookId,
-              traceId,
-            },
+        await this.ledger.settle({
+          userId: transaction.userId,
+          walletId: holdEntry.walletId,
+          amount: Number(holdEntry.amount),
+          feeAmount: payload.fee || 0,
+          reference: `settle:${transaction.id}`,
+          feeReference: `fee:${transaction.id}`,
+          holdReference: `hold:${transaction.id}`,
+          metadata: {
+            providerTxId: payload.providerTxId,
+            webhookId,
+            traceId,
           },
-        }).catch(() => {}); // Idempotent
-      }
-
-      // Invalidate balance cache
-      if (holdEntry) {
-        await this.redis.del(`balance:${transaction.userId}:${holdEntry.walletId}`).catch(() => {});
+        });
       }
 
     } else if (payload.status === PayoutStatus.FAILED) {
@@ -221,28 +210,18 @@ export class SettlementController {
     });
 
     if (holdEntry) {
-      const lastEntry = await this.prisma.ledgerEntry.findFirst({
-        where: { userId: transaction.userId, walletId: holdEntry.walletId },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { balance: true },
-      });
-
-      await this.prisma.ledgerEntry.create({
-        data: {
-          userId: transaction.userId,
-          walletId: holdEntry.walletId,
-          type: 'CREDIT',
-          amount: Number(holdEntry.amount),
-          balance: Number(lastEntry?.balance || 0) + Number(holdEntry.amount),
-          reference: `release:${transaction.id}`,
-          metadata: {
-            subtype: 'RELEASE',
-            reason: payload.errorMessage || 'Provider failure',
-            webhookId,
-            traceId,
-          },
+      await this.ledger.release({
+        userId: transaction.userId,
+        walletId: holdEntry.walletId,
+        amount: Number(holdEntry.amount),
+        reference: `release:${transaction.id}`,
+        holdReference: `hold:${transaction.id}`,
+        metadata: {
+          reason: payload.errorMessage || 'Provider failure',
+          webhookId,
+          traceId,
         },
-      }).catch(() => {});
+      });
     }
 
     await this.prisma.transaction.update({

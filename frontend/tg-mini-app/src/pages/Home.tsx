@@ -403,18 +403,27 @@ export default function Home() {
 
       {/* ── Balance Card ── */}
       <FadeUp delay={80}>
-        <Card variant="glass" glow padding={6} style={{
+        <div style={{
           position: 'relative',
           overflow: 'hidden',
-          background: `linear-gradient(145deg, ${colors.surface2} 0%, ${colors.surface} 60%, rgba(39,24,126,0.12) 100%)`,
-          border: `1px solid rgba(255,255,255,0.08)`,
-          backdropFilter: glass.blur,
-          WebkitBackdropFilter: glass.blur,
-          boxShadow: `${shadows.glow}, inset 0 1px 0 rgba(255,255,255,0.04)`,
+          background: 'linear-gradient(160deg, #1C1C27 0%, #13131A 100%)',
+          border: '1px solid #27187E40',
+          borderRadius: radii.xl,
+          padding: spacing[6],
         }}>
-          <GlowOrb color="#27187E" size={180} top={-50} right={-40} delay={0} />
-          <GlowOrb color="#6C5CE7" size={120} bottom={-30} left={-30} delay={2} />
-          <GlowOrb color="#27187E" size={80} top={20} left={60} delay={4} />
+          {/* GlowOrb — right top corner */}
+          <div style={{
+            position: 'absolute',
+            top: -40,
+            right: -40,
+            width: 160,
+            height: 160,
+            borderRadius: '50%',
+            background: '#27187E',
+            opacity: 0.3,
+            filter: 'blur(60px)',
+            pointerEvents: 'none',
+          }} />
 
           <div style={balanceLabelStyle}>
             <Text size="xs" weight="semibold" color={colors.textMuted} style={{ letterSpacing: '0.5px', textTransform: 'uppercase' }}>
@@ -426,27 +435,65 @@ export default function Home() {
           </div>
 
           {balanceHidden ? (
-            <>
-              <div style={{ ...usdtStyle, letterSpacing: '4px' }}>••••••</div>
-              <div style={{ ...rubStyle, marginTop: spacing[1] }}>••••••</div>
-            </>
+            <div style={{ fontSize: fontSize['2xl'], fontWeight: fontWeight.bold, fontFamily, color: colors.white, letterSpacing: '4px' }}>
+              ••••••
+            </div>
           ) : (
-            <>
-              <div style={usdtStyle}>
-                {animatedUsdt.toFixed(2)} <span style={{ fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.textSecondary }}>USDT</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: spacing[2] }}>
+              {/* USDT logo */}
+              <div style={{
+                width: 28,
+                height: 28,
+                borderRadius: '50%',
+                background: '#26A17B',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}>
+                <span style={{ color: '#fff', fontSize: 14, fontWeight: 800, lineHeight: 1 }}>T</span>
               </div>
-              <div style={rubStyle}>
-                ≈ {Math.round(animatedRub).toLocaleString('ru-RU')} ₽
-              </div>
-            </>
+              <span style={{
+                fontSize: fontSize['2xl'],
+                fontWeight: 700,
+                fontFamily,
+                color: '#FFFFFF',
+                letterSpacing: '-0.5px',
+                lineHeight: 1.2,
+              }}>
+                {animatedUsdt.toFixed(2)}
+              </span>
+              <span style={{ fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textSecondary, alignSelf: 'flex-end', marginBottom: 3 }}>
+                USDT
+              </span>
+            </div>
           )}
+
+          {/* Divider + fiat row */}
+          <div style={{
+            height: 1,
+            background: `linear-gradient(90deg, transparent, ${colors.border}, transparent)`,
+            margin: `${spacing[4]}px 0 ${spacing[3]}px`,
+          }} />
+          <div style={{
+            fontSize: fontSize.sm,
+            fontFamily,
+            fontWeight: fontWeight.medium,
+            color: colors.textSecondary,
+            fontVariantNumeric: 'tabular-nums',
+          }}>
+            {balanceHidden
+              ? '•••••• ₽  |  курс •••• ₽'
+              : `≈ ${Math.round(animatedRub).toLocaleString('ru-RU')} ₽  |  курс ${MOCK_RATE.usdtRub} ₽`
+            }
+          </div>
 
           {loading && (
             <div style={{ marginTop: spacing[3] }}>
               <Skeleton width="60%" height={14} />
             </div>
           )}
-        </Card>
+        </div>
       </FadeUp>
 
       <Spacer size={4} />

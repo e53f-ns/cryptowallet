@@ -2,9 +2,10 @@ import { useNavigate, useLocation } from 'react-router-dom';
 
 interface Props {
   children: React.ReactNode;
+  hideTabBar?: boolean;
 }
 
-export default function Layout({ children }: Props) {
+export default function Layout({ children, hideTabBar }: Props) {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -23,7 +24,7 @@ export default function Layout({ children }: Props) {
   return (
     <div className="app">
       <main className="content">{children}</main>
-      <nav className="tab-bar">
+      {!hideTabBar && <nav className="tab-bar">
         {tabs.map((tab) => (
           <button
             key={tab.path}
@@ -36,7 +37,7 @@ export default function Layout({ children }: Props) {
             <span className="tab-label">{tab.label}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
     </div>
   );
 }

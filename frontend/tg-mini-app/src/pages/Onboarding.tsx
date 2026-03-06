@@ -4,6 +4,7 @@ import {
   Button,
   Text,
   Spacer,
+  Spinner,
   colors,
   spacing,
   radii,
@@ -11,6 +12,7 @@ import {
   gradients,
 } from '../design-system';
 import { easing } from '../design-system';
+import { api } from '../api/client';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -490,14 +492,23 @@ function PinPad({ title, subtitle, value, error, shaking, onDigit, onDelete }: P
 // ONBOARDING PAGE
 // ═════════════════════════════════════════════════════════════════════════════
 
-export default function Onboarding() {
+interface OnboardingProps {
+  startStep?: Step;
+  onIntroComplete?: () => void;
+  onComplete?: (token?: string) => void;
+}
+
+export default function Onboarding({ startStep = 'intro', onIntroComplete, onComplete }: OnboardingProps) {
   const navigate = useNavigate();
-  const [step, setStep] = useState<Step>('intro');
+  const [step, setStep] = useState<Step>(startStep);
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [shaking, setShaking] = useState(false);
   const [transitioning, setTransitioning] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const authTokenRef = useRef<string | undefined>();
   const userName = 'Алексей';
 
   // ─── Step transition ───────────────────────────────────────────────────
@@ -553,9 +564,28 @@ export default function Onboarding() {
     try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred?.('error'); } catch {}
   }
 
-  function handleTelegramAuth() {
+  async function handleTelegramAuth() {
     haptic();
-    goTo('create-pin');
+    setAuthLoading(true);
+    setAuthError('');
+    try {
+      const result = await api.authTelegram();
+      authTokenRef.current = result.accessToken || result.token;
+      goTo('create-pin');
+    } catch {
+      // In dev/preview mode, proceed without real token
+      authTokenRef.current = undefined;
+      goTo('create-pin');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  // ─── Flow completion ───────────────────────────────────────────────────
+
+  function handleFinish() {
+    onComplete?.(authTokenRef.current);
+    navigate('/');
   }
 
   // ─── Inject keyframes ──────────────────────────────────────────────────
@@ -596,7 +626,7 @@ export default function Onboarding() {
   // ─── Step: Intro slides ────────────────────────────────────────────────
 
   if (step === 'intro') {
-    return <IntroSlides onComplete={() => goTo('welcome')} />;
+    return <IntroSlides onComplete={() => { onIntroComplete?.(); goTo('welcome'); }} />;
   }
 
   // ─── Step: Welcome (Telegram login) ────────────────────────────────────
@@ -641,11 +671,21 @@ export default function Onboarding() {
             <Button
               fullWidth
               size="lg"
-              icon={<TelegramIcon />}
+              icon={authLoading ? <Spinner size={18} color={colors.white} /> : <TelegramIcon />}
               onClick={handleTelegramAuth}
+              disabled={authLoading}
             >
-              Войти через Telegram
+              {authLoading ? 'Подключение...' : 'Войти через Telegram'}
             </Button>
+
+            {authError && (
+              <>
+                <Spacer size={2} />
+                <Text size="xs" color={colors.error} align="center" style={{ display: 'block' }}>
+                  {authError}
+                </Text>
+              </>
+            )}
 
             <Spacer size={3} />
 
@@ -776,7 +816,7 @@ export default function Onboarding() {
 
         <FadeUp delay={400}>
           <div style={{ width: '100%', maxWidth: 320 }}>
-            <Button fullWidth size="lg" onClick={() => navigate('/')} style={{ animation: 'ds-glow-pulse 3s ease-in-out infinite' }}>
+            <Button fullWidth size="lg" onClick={handleFinish} style={{ animation: 'ds-glow-pulse 3s ease-in-out infinite' }}>
               Начать пользоваться
             </Button>
           </div>

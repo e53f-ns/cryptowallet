@@ -49,7 +49,7 @@ class ApiClient {
   /**
    * Authenticate via Telegram initData
    */
-  async authTelegram(): Promise<{ token: string; user: any; isNew: boolean }> {
+  async authTelegram(): Promise<{ accessToken: string; token?: string; user: any; isNew: boolean }> {
     const tg = (window as any).Telegram?.WebApp;
     if (!tg?.initData) {
       throw new Error('Telegram WebApp not available');

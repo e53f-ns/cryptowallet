@@ -1,14 +1,30 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import {
+  Button,
+  Card,
+  Text,
+  Spacer,
+  Spinner,
+  Badge,
+  colors,
+  spacing,
+  radii,
+  shadows,
+  gradients,
+} from '../design-system';
+import { easing } from '../design-system';
 
-type KycStep = 'loading' | 'none' | 'pending' | 'verified' | 'rejected' | 'sdk';
-type LevelPopup = 'none' | 'basic' | 'full' | null;
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+const NAV_BAR_HEIGHT = 80;
+
+type KycStep = 'loading' | 'intro' | 'requirements' | 'sdk' | 'pending' | 'approved' | 'rejected';
 
 interface KycStatus {
   status: string;
   level: number;
-  verifiedAt: string | null;
   rejectReason: string | null;
   limits: {
     perTx: number;
@@ -19,12 +35,214 @@ interface KycStatus {
   };
 }
 
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function FadeUp({ delay, children }: { delay: number; children: React.ReactNode }) {
+  return (
+    <div className="ds-stagger ds-animate-fade-up" style={{ animationDelay: `${delay}ms` }}>
+      {children}
+    </div>
+  );
+}
+
+// ─── Icons ───────────────────────────────────────────────────────────────────
+
+function ShieldCheckIcon({ size = 72 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 72 72" fill="none">
+      <path
+        d="M36 6L12 18v16c0 16 10.3 30.8 24 36 13.7-5.2 24-20 24-36V18L36 6z"
+        fill={`url(#shieldGrad)`}
+        opacity={0.15}
+      />
+      <path
+        d="M36 10L16 20v14c0 14 9 27 20 32 11-5 20-18 20-32V20L36 10z"
+        stroke={colors.primaryLight}
+        strokeWidth="2"
+        fill="none"
+      />
+      <path
+        d="M28 36l6 6 10-12"
+        stroke={colors.success}
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <defs>
+        <linearGradient id="shieldGrad" x1="12" y1="6" x2="60" y2="70">
+          <stop stopColor={colors.primary} />
+          <stop offset="1" stopColor={colors.primaryLight} />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
+function CheckCircleIcon({ size = 72 }: { size?: number }) {
+  return (
+    <div className="ds-animate-pop">
+      <svg width={size} height={size} viewBox="0 0 72 72" fill="none">
+        <circle cx="36" cy="36" r="34" fill={colors.success} opacity={0.12} />
+        <circle cx="36" cy="36" r="26" fill={colors.success} opacity={0.2} />
+        <path d="M26 36l7 7 13-13" stroke={colors.success} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </div>
+  );
+}
+
+function ErrorCircleIcon({ size = 72 }: { size?: number }) {
+  return (
+    <div className="ds-animate-pop">
+      <svg width={size} height={size} viewBox="0 0 72 72" fill="none">
+        <circle cx="36" cy="36" r="34" fill={colors.error} opacity={0.12} />
+        <circle cx="36" cy="36" r="26" fill={colors.error} opacity={0.2} />
+        <path d="M28 28l16 16M44 28l-16 16" stroke={colors.error} strokeWidth="3.5" strokeLinecap="round" />
+      </svg>
+    </div>
+  );
+}
+
+function PassportIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke={colors.primaryLight} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="4" y="2" width="16" height="20" rx="2" />
+      <circle cx="12" cy="10" r="3" />
+      <path d="M8 18h8" />
+    </svg>
+  );
+}
+
+function LightIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke={colors.warning} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="5" />
+      <line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" />
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" /><line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+      <line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" />
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" /><line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+    </svg>
+  );
+}
+
+function CameraIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke={colors.textSecondary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" />
+      <circle cx="12" cy="13" r="4" />
+    </svg>
+  );
+}
+
+// ─── Benefit item ────────────────────────────────────────────────────────────
+
+function BenefitItem({ text, delay }: { text: string; delay: number }) {
+  return (
+    <FadeUp delay={delay}>
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: spacing[3],
+        padding: `${spacing[3]}px 0`,
+      }}>
+        <div style={{
+          width: 28,
+          height: 28,
+          borderRadius: '50%',
+          background: colors.successBg,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+        }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={colors.success} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 12l5 5L20 7" />
+          </svg>
+        </div>
+        <Text size="sm" color={colors.text}>{text}</Text>
+      </div>
+    </FadeUp>
+  );
+}
+
+// ─── Requirement item ────────────────────────────────────────────────────────
+
+function RequirementItem({ icon, text }: { icon: React.ReactNode; text: string }) {
+  return (
+    <div style={{
+      display: 'flex',
+      alignItems: 'center',
+      gap: spacing[3],
+      padding: `${spacing[3]}px ${spacing[4]}px`,
+      background: colors.surface,
+      border: `1px solid ${colors.border}`,
+      borderRadius: radii.md,
+      marginBottom: spacing[2],
+    }}>
+      <div style={{ flexShrink: 0 }}>{icon}</div>
+      <Text size="sm">{text}</Text>
+    </div>
+  );
+}
+
+// ─── Progress bar ────────────────────────────────────────────────────────────
+
+function StepIndicator({ current }: { current: number }) {
+  return (
+    <div style={{ display: 'flex', gap: spacing[2], marginBottom: spacing[6] }}>
+      {[0, 1, 2].map((i) => (
+        <div key={i} style={{
+          flex: 1,
+          height: 3,
+          borderRadius: radii.full,
+          background: i <= current ? colors.primaryLight : colors.surface2,
+          transition: 'background 300ms ease',
+        }} />
+      ))}
+    </div>
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// KYC PAGE
+// ═════════════════════════════════════════════════════════════════════════════
+
 export default function Kyc() {
+  const navigate = useNavigate();
   const [step, setStep] = useState<KycStep>('loading');
   const [status, setStatus] = useState<KycStatus | null>(null);
   const [error, setError] = useState('');
-  const [popup, setPopup] = useState<LevelPopup>(null);
-  const navigate = useNavigate();
+
+  const pageStyle: CSSProperties = {
+    padding: spacing[4],
+    paddingBottom: NAV_BAR_HEIGHT,
+    minHeight: '100vh',
+    background: colors.background,
+  };
+
+  const centerStyle: CSSProperties = {
+    ...pageStyle,
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+  };
+
+  const infoRowStyle: CSSProperties = {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: `${spacing[2]}px 0`,
+  };
+
+  const dividerLine: CSSProperties = {
+    height: 1,
+    background: `linear-gradient(90deg, transparent, ${colors.border}, transparent)`,
+    margin: `${spacing[1]}px 0`,
+  };
+
+  const fmt = (n: number) => n.toLocaleString('ru-RU');
+
+  // ─── Load status ───────────────────────────────────────────────────────
 
   useEffect(() => {
     loadStatus();
@@ -34,312 +252,327 @@ export default function Kyc() {
     try {
       const data = await api.get('/kyc/status');
       setStatus(data);
-
       switch (data.status) {
-        case 'NONE': setStep('none'); break;
+        case 'NONE': setStep('intro'); break;
         case 'PENDING':
         case 'ON_HOLD': setStep('pending'); break;
         case 'VERIFIED':
         case 'BASIC':
-        case 'FULL': setStep('verified'); break;
+        case 'FULL': setStep('approved'); break;
         case 'REJECTED':
         case 'ERROR': setStep('rejected'); break;
-        default: setStep('none');
+        default: setStep('intro');
       }
-    } catch (err: any) {
-      setError(err.message);
-      setStep('none');
+    } catch {
+      setStep('intro');
     }
   }
 
   async function startKyc() {
     try {
       setStep('sdk');
-      const { accessToken, levelName } = await api.post('/kyc/init', {});
+      const { accessToken } = await api.post('/kyc/init', {});
 
-      // Load Sumsub WebSDK
       // @ts-ignore
       if (window.SumsubWebSdk) {
         // @ts-ignore
-        const snsWebSdkInstance = window.SumsubWebSdk.init(accessToken, () => {
-          // Token expiry handler — re-init
+        const instance = window.SumsubWebSdk.init(accessToken, () => {
           return api.post('/kyc/init', {}).then((d: any) => d.accessToken);
         })
-          .withConf({
-            lang: 'ru',
-            theme: 'dark',
-          })
+          .withConf({ lang: 'ru', theme: 'dark' })
           .withOptions({ addViewportTag: false, adaptIframeHeight: true })
-          .on('idCheck.onStepCompleted', (payload: any) => {
-            console.log('[KYC SDK] Step completed:', payload);
-          })
-          .on('idCheck.onError', (error: any) => {
-            console.error('[KYC SDK] Error:', error);
-            setError('Ошибка верификации. Попробуйте снова.');
+          .on('idCheck.onStepCompleted', () => {})
+          .on('idCheck.onError', () => {
+            setError('Ошибка верификации');
             setStep('rejected');
           })
           .build();
-
-        snsWebSdkInstance.launch('#sumsub-websdk-container');
-      } else {
-        // SDK not loaded — show placeholder
-        console.warn('[KYC] Sumsub SDK not loaded');
+        instance.launch('#sumsub-websdk-container');
       }
     } catch (err: any) {
-      setError(err.message);
-      setStep('none');
+      setError(err?.message || 'Ошибка запуска верификации');
+      setStep('intro');
     }
   }
 
-  const fmt = (n: number) => n.toLocaleString('ru-RU');
+  // ─── Loading ───────────────────────────────────────────────────────────
+
+  if (step === 'loading') {
+    return (
+      <div style={centerStyle}>
+        <Spinner size={40} />
+        <Spacer size={4} />
+        <Text size="sm" color={colors.textSecondary}>Загрузка...</Text>
+      </div>
+    );
+  }
+
+  // ─── Step 1: Intro ─────────────────────────────────────────────────────
+
+  if (step === 'intro') {
+    return (
+      <div style={pageStyle}>
+        <Spacer size={4} />
+        <StepIndicator current={0} />
+
+        <FadeUp delay={0}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: spacing[6] }}>
+            <ShieldCheckIcon />
+            <Spacer size={4} />
+            <Text size="xl" weight="bold" style={{ display: 'block', textAlign: 'center' }}>
+              Верификация личности
+            </Text>
+          </div>
+        </FadeUp>
+
+        <div style={{ marginBottom: spacing[6] }}>
+          <BenefitItem text="Повышение лимитов до 100 000 ₽/день" delay={80} />
+          <BenefitItem text="Защита вашего аккаунта" delay={140} />
+          <BenefitItem text="Соответствие требованиям законодательства" delay={200} />
+        </div>
+
+        <FadeUp delay={260}>
+          <Button fullWidth size="lg" onClick={() => setStep('requirements')}>
+            Начать верификацию
+          </Button>
+          <Spacer size={3} />
+          <Text size="xs" color={colors.textMuted} align="center" style={{ display: 'block' }}>
+            Займёт около 2 минут
+          </Text>
+        </FadeUp>
+
+        {error && (
+          <>
+            <Spacer size={3} />
+            <Text size="xs" color={colors.error} align="center" style={{ display: 'block' }}>{error}</Text>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  // ─── Step 2: Requirements ──────────────────────────────────────────────
+
+  if (step === 'requirements') {
+    return (
+      <div style={pageStyle}>
+        <Spacer size={4} />
+        <StepIndicator current={1} />
+
+        <FadeUp delay={0}>
+          <Text size="xl" weight="bold" style={{ display: 'block', marginBottom: spacing[2] }}>
+            Что понадобится
+          </Text>
+          <Text size="sm" color={colors.textSecondary} style={{ display: 'block', marginBottom: spacing[6] }}>
+            Подготовьте заранее для быстрой проверки
+          </Text>
+        </FadeUp>
+
+        <FadeUp delay={80}>
+          <RequirementItem icon={<PassportIcon />} text="Паспорт РФ (разворот с фото)" />
+        </FadeUp>
+        <FadeUp delay={140}>
+          <RequirementItem icon={<LightIcon />} text="Хорошее освещение" />
+        </FadeUp>
+        <FadeUp delay={200}>
+          <RequirementItem icon={<CameraIcon />} text="Камера устройства" />
+        </FadeUp>
+
+        <Spacer size={6} />
+
+        <FadeUp delay={260}>
+          <Button fullWidth size="lg" onClick={startKyc}>
+            Продолжить
+          </Button>
+          <Spacer size={3} />
+          <Button fullWidth variant="ghost" size="md" onClick={() => setStep('intro')}>
+            Назад
+          </Button>
+        </FadeUp>
+      </div>
+    );
+  }
+
+  // ─── SDK ───────────────────────────────────────────────────────────────
+
+  if (step === 'sdk') {
+    return (
+      <div style={pageStyle}>
+        <Spacer size={4} />
+        <StepIndicator current={2} />
+
+        <Text size="lg" weight="bold" style={{ display: 'block', marginBottom: spacing[4] }}>
+          Верификация
+        </Text>
+
+        <div id="sumsub-websdk-container" style={{ minHeight: 400, width: '100%' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: spacing[8] }}>
+            <Spinner size={32} />
+            <Spacer size={3} />
+            <Text size="sm" color={colors.textSecondary}>Sumsub SDK загружается...</Text>
+            <Spacer size={1} />
+            <Text size="xs" color={colors.textMuted}>(В dev-режиме SDK недоступен)</Text>
+          </div>
+        </div>
+
+        <Button fullWidth variant="ghost" size="md" onClick={() => { setStep('intro'); loadStatus(); }}>
+          Назад
+        </Button>
+      </div>
+    );
+  }
+
+  // ─── Pending ───────────────────────────────────────────────────────────
+
+  if (step === 'pending') {
+    return (
+      <div style={centerStyle}>
+        <FadeUp delay={0}>
+          <div style={{ textAlign: 'center' }}>
+            <Spinner size={56} />
+            <Spacer size={6} />
+            <Text size="xl" weight="bold" style={{ display: 'block' }}>
+              Проверка данных...
+            </Text>
+            <Spacer size={2} />
+            <Text size="sm" color={colors.textSecondary} style={{ display: 'block', lineHeight: 1.5, maxWidth: 280 }}>
+              Ваши документы на проверке. Обычно это занимает 5-15 минут.
+            </Text>
+            <Spacer size={4} />
+            <Badge status="pending" dot>На проверке</Badge>
+            <Spacer size={8} />
+            <Button size="md" onClick={loadStatus}>
+              Обновить статус
+            </Button>
+            <Spacer size={3} />
+            <Button variant="ghost" size="sm" onClick={() => navigate('/')}>
+              На главную
+            </Button>
+          </div>
+        </FadeUp>
+      </div>
+    );
+  }
+
+  // ─── Approved ──────────────────────────────────────────────────────────
+
+  if (step === 'approved') {
+    return (
+      <div style={centerStyle}>
+        <FadeUp delay={0}>
+          <div style={{ textAlign: 'center' }}>
+            <CheckCircleIcon />
+            <Spacer size={4} />
+            <Text size="xl" weight="bold" style={{ display: 'block' }}>
+              Верификация пройдена!
+            </Text>
+            <Spacer size={2} />
+            <Badge status="success" dot>{status?.limits.label || 'Верифицирован'}</Badge>
+          </div>
+        </FadeUp>
+
+        <Spacer size={6} />
+
+        {status && (
+          <FadeUp delay={120}>
+            <Card style={{ width: '100%', maxWidth: 340 }}>
+              <Text size="xs" weight="semibold" color={colors.textMuted} style={{
+                display: 'block',
+                textTransform: 'uppercase',
+                letterSpacing: '0.5px',
+                marginBottom: spacing[3],
+              }}>
+                Новые лимиты
+              </Text>
+              <div style={infoRowStyle}>
+                <Text size="sm" color={colors.textSecondary}>Транзакция</Text>
+                <Text size="sm" weight="semibold">до {fmt(status.limits.perTx)} ₽</Text>
+              </div>
+              <div style={dividerLine} />
+              <div style={infoRowStyle}>
+                <Text size="sm" color={colors.textSecondary}>В день</Text>
+                <Text size="sm" weight="semibold">до {fmt(status.limits.daily)} ₽</Text>
+              </div>
+              <div style={dividerLine} />
+              <div style={infoRowStyle}>
+                <Text size="sm" color={colors.textSecondary}>В месяц</Text>
+                <Text size="sm" weight="semibold">до {fmt(status.limits.monthly)} ₽</Text>
+              </div>
+              <div style={dividerLine} />
+              <div style={infoRowStyle}>
+                <Text size="sm" color={colors.textSecondary}>Платежей/день</Text>
+                <Text size="sm" weight="semibold">до {status.limits.dailyCount}</Text>
+              </div>
+            </Card>
+          </FadeUp>
+        )}
+
+        <Spacer size={6} />
+
+        <FadeUp delay={200}>
+          <div style={{ width: '100%', maxWidth: 340 }}>
+            <Button fullWidth size="lg" onClick={() => navigate('/')}>
+              На главную
+            </Button>
+          </div>
+        </FadeUp>
+      </div>
+    );
+  }
+
+  // ─── Rejected ──────────────────────────────────────────────────────────
 
   return (
-    <div className="page kyc">
-      {/* LOADING */}
-      {step === 'loading' && (
-        <div className="kyc-center">
-          <div className="spinner">⏳</div>
-          <p>Загрузка...</p>
-        </div>
-      )}
-
-      {/* NOT STARTED */}
-      {step === 'none' && (
-        <div className="kyc-screen">
-          <div className="kyc-hero">
-            <div className="kyc-icon">🪪</div>
-            <h1>Верификация</h1>
-            <p className="kyc-desc">
-              Пройдите KYC для увеличения лимитов и полного доступа к функциям кошелька.
-            </p>
-          </div>
-
-          <div className="kyc-levels">
-            <div className="kyc-level current" onClick={() => setPopup('none')}>
-              <div className="level-badge">📵</div>
-              <div className="level-name">Без KYC</div>
-              <div className="level-limit">до {fmt(1000)} ₽/транзакция</div>
-              <div className="level-limit">до {fmt(5000)} ₽/день</div>
-              <div className="level-tap-hint">Нажмите →</div>
-            </div>
-            <div className="kyc-arrow">→</div>
-            <div className="kyc-level target" onClick={() => setPopup('basic')}>
-              <div className="level-badge">✅</div>
-              <div className="level-name">Basic KYC</div>
-              <div className="level-limit">до {fmt(50000)} ₽/транзакция</div>
-              <div className="level-limit">до {fmt(150000)} ₽/день</div>
-              <div className="level-tap-hint">Нажмите →</div>
-            </div>
-            <div className="kyc-arrow">→</div>
-            <div className="kyc-level" onClick={() => setPopup('full')}>
-              <div className="level-badge">⭐</div>
-              <div className="level-name">Full KYC</div>
-              <div className="level-limit">до {fmt(300000)} ₽/транзакция</div>
-              <div className="level-limit">до {fmt(1000000)} ₽/день</div>
-              <div className="level-tap-hint">Нажмите →</div>
-            </div>
-          </div>
-
-          {/* Level Detail Popup */}
-          {popup && (
-            <div className="kyc-popup-overlay" onClick={() => setPopup(null)}>
-              <div className="kyc-popup" onClick={(e) => e.stopPropagation()}>
-                {popup === 'none' && (
-                  <>
-                    <div className="kyc-popup-icon">📵</div>
-                    <h3>Без верификации</h3>
-                    <p className="kyc-popup-desc">Доступен сразу после регистрации. Ограниченные лимиты.</p>
-                    <div className="kyc-popup-limits">
-                      <div className="limit-row"><span className="limit-label">Транзакция</span><span className="limit-value">до {fmt(1000)} ₽</span></div>
-                      <div className="limit-row"><span className="limit-label">В день</span><span className="limit-value">до {fmt(5000)} ₽</span></div>
-                      <div className="limit-row"><span className="limit-label">В месяц</span><span className="limit-value">до {fmt(15000)} ₽</span></div>
-                      <div className="limit-row"><span className="limit-label">Платежей/день</span><span className="limit-value">до 3</span></div>
-                    </div>
-                    <div className="kyc-popup-reqs">
-                      <h4>Что нужно:</h4>
-                      <ul>
-                        <li>📱 Telegram-аккаунт</li>
-                        <li>🔐 Установленный PIN-код</li>
-                      </ul>
-                    </div>
-                  </>
-                )}
-                {popup === 'basic' && (
-                  <>
-                    <div className="kyc-popup-icon">✅</div>
-                    <h3>Basic KYC</h3>
-                    <p className="kyc-popup-desc">Базовая верификация. Подходит для большинства пользователей.</p>
-                    <div className="kyc-popup-limits">
-                      <div className="limit-row"><span className="limit-label">Транзакция</span><span className="limit-value">до {fmt(50000)} ₽</span></div>
-                      <div className="limit-row"><span className="limit-label">В день</span><span className="limit-value">до {fmt(150000)} ₽</span></div>
-                      <div className="limit-row"><span className="limit-label">В месяц</span><span className="limit-value">до {fmt(500000)} ₽</span></div>
-                      <div className="limit-row"><span className="limit-label">Платежей/день</span><span className="limit-value">до 10</span></div>
-                      <div className="limit-row"><span className="limit-label">Вывод</span><span className="limit-value">✅ На карту и СБП</span></div>
-                    </div>
-                    <div className="kyc-popup-reqs">
-                      <h4>Что нужно:</h4>
-                      <ul>
-                        <li>📄 Паспорт РФ или водительское</li>
-                        <li>🤳 Селфи с документом</li>
-                        <li>⏱ ~2 минуты на проверку</li>
-                      </ul>
-                    </div>
-                  </>
-                )}
-                {popup === 'full' && (
-                  <>
-                    <div className="kyc-popup-icon">⭐</div>
-                    <h3>Full KYC</h3>
-                    <p className="kyc-popup-desc">Полная верификация для максимальных лимитов.</p>
-                    <div className="kyc-popup-limits">
-                      <div className="limit-row"><span className="limit-label">Транзакция</span><span className="limit-value">до {fmt(300000)} ₽</span></div>
-                      <div className="limit-row"><span className="limit-label">В день</span><span className="limit-value">до {fmt(1000000)} ₽</span></div>
-                      <div className="limit-row"><span className="limit-label">В месяц</span><span className="limit-value">до {fmt(3000000)} ₽</span></div>
-                      <div className="limit-row"><span className="limit-label">Платежей/день</span><span className="limit-value">Без ограничений</span></div>
-                      <div className="limit-row"><span className="limit-label">Вывод</span><span className="limit-value">✅ Все методы</span></div>
-                    </div>
-                    <div className="kyc-popup-reqs">
-                      <h4>Что нужно:</h4>
-                      <ul>
-                        <li>📄 Паспорт РФ (разворот)</li>
-                        <li>🤳 Селфи с документом</li>
-                        <li>📍 Подтверждение адреса (квитанция ЖКУ / выписка)</li>
-                        <li>🎥 Видео-верификация (liveness check)</li>
-                        <li>⏱ ~5-15 минут на проверку</li>
-                      </ul>
-                    </div>
-                  </>
-                )}
-                <button className="kyc-popup-close" onClick={() => setPopup(null)}>Закрыть</button>
-              </div>
-            </div>
+    <div style={centerStyle}>
+      <FadeUp delay={0}>
+        <div style={{ textAlign: 'center' }}>
+          <ErrorCircleIcon />
+          <Spacer size={4} />
+          <Text size="xl" weight="bold" style={{ display: 'block' }}>
+            Верификация отклонена
+          </Text>
+          {(status?.rejectReason || error) && (
+            <>
+              <Spacer size={2} />
+              <Text size="sm" color={colors.textSecondary} style={{ display: 'block', lineHeight: 1.5, maxWidth: 280 }}>
+                {status?.rejectReason || error}
+              </Text>
+            </>
           )}
-
-          <div className="kyc-requirements">
-            <h3>Что нужно:</h3>
-            <ul>
-              <li>📄 Паспорт или водительское</li>
-              <li>🤳 Селфи с документом</li>
-              <li>⏱ ~2 минуты</li>
-            </ul>
-          </div>
-
-          <button className="pay-btn" onClick={startKyc}>
-            Начать верификацию 🪪
-          </button>
-
-          {error && <p className="error-text">{error}</p>}
         </div>
-      )}
+      </FadeUp>
 
-      {/* SDK */}
-      {step === 'sdk' && (
-        <div className="kyc-screen">
-          <h2>Верификация</h2>
-          <div id="sumsub-websdk-container" style={{ minHeight: 400, width: '100%' }}>
-            <div className="kyc-center">
-              <p style={{ color: 'var(--text2)', fontSize: 12 }}>
-                Sumsub SDK загружается...
-              </p>
-              <p style={{ color: 'var(--text2)', fontSize: 10, marginTop: 8 }}>
-                (В dev-режиме SDK недоступен. Webhook обновит статус.)
-              </p>
-            </div>
-          </div>
-          <button className="cancel-btn" onClick={() => { setStep('none'); loadStatus(); }}>
-            ← Назад
-          </button>
-        </div>
-      )}
+      <Spacer size={6} />
 
-      {/* PENDING */}
-      {step === 'pending' && (
-        <div className="kyc-screen">
-          <div className="kyc-center">
-            <div className="kyc-icon">⏳</div>
-            <h2>Проверка документов</h2>
-            <p className="kyc-desc">
-              Ваши документы на проверке. Обычно это занимает 5-15 минут.
-            </p>
-            <div className="kyc-status-badge pending">На проверке</div>
-          </div>
-          <button className="pay-btn" onClick={loadStatus}>
-            Обновить статус 🔄
-          </button>
-        </div>
-      )}
+      <FadeUp delay={120}>
+        <Card style={{ width: '100%', maxWidth: 340 }}>
+          <Text size="xs" weight="semibold" color={colors.textMuted} style={{
+            display: 'block',
+            textTransform: 'uppercase',
+            letterSpacing: '0.5px',
+            marginBottom: spacing[3],
+          }}>
+            Рекомендации
+          </Text>
+          <RequirementItem icon={<CameraIcon />} text="Убедитесь, что фото чёткое" />
+          <RequirementItem icon={<LightIcon />} text="Хорошее освещение" />
+          <RequirementItem icon={<PassportIcon />} text="Все данные на документе читаемы" />
+        </Card>
+      </FadeUp>
 
-      {/* VERIFIED */}
-      {step === 'verified' && status && (
-        <div className="kyc-screen">
-          <div className="kyc-center">
-            <div className="kyc-icon">✅</div>
-            <h2>Верифицирован!</h2>
-            <div className="kyc-status-badge verified">
-              {status.limits.label}
-            </div>
-          </div>
+      <Spacer size={6} />
 
-          <div className="kyc-limits-card">
-            <h3>Ваши лимиты:</h3>
-            <div className="limit-row">
-              <span>Транзакция</span>
-              <span>до {fmt(status.limits.perTx)} ₽</span>
-            </div>
-            <div className="limit-row">
-              <span>В день</span>
-              <span>до {fmt(status.limits.daily)} ₽</span>
-            </div>
-            <div className="limit-row">
-              <span>В месяц</span>
-              <span>до {fmt(status.limits.monthly)} ₽</span>
-            </div>
-            <div className="limit-row">
-              <span>Платежей/день</span>
-              <span>до {status.limits.dailyCount}</span>
-            </div>
-          </div>
-
-          {status.level < 2 && (
-            <button className="pay-btn" onClick={startKyc}>
-              Повысить до Full KYC ⭐
-            </button>
-          )}
-
-          <button className="cancel-btn" onClick={() => navigate('/')}>
+      <FadeUp delay={200}>
+        <div style={{ width: '100%', maxWidth: 340 }}>
+          <Button fullWidth size="lg" onClick={startKyc}>
+            Попробовать снова
+          </Button>
+          <Spacer size={3} />
+          <Button fullWidth variant="ghost" size="md" onClick={() => navigate('/')}>
             На главную
-          </button>
+          </Button>
         </div>
-      )}
-
-      {/* REJECTED */}
-      {step === 'rejected' && (
-        <div className="kyc-screen">
-          <div className="kyc-center">
-            <div className="kyc-icon">❌</div>
-            <h2>Верификация отклонена</h2>
-            {status?.rejectReason && (
-              <p className="kyc-desc">{status.rejectReason}</p>
-            )}
-          </div>
-
-          <div className="kyc-retry-tips">
-            <h3>Что делать:</h3>
-            <ul>
-              <li>📸 Убедитесь, что фото чёткое</li>
-              <li>💡 Хорошее освещение</li>
-              <li>📄 Все данные читаемы</li>
-            </ul>
-          </div>
-
-          <button className="pay-btn" onClick={startKyc}>
-            Попробовать снова 🔄
-          </button>
-          <button className="cancel-btn" onClick={() => navigate('/')}>
-            На главную
-          </button>
-        </div>
-      )}
+      </FadeUp>
     </div>
   );
 }

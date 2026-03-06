@@ -13,85 +13,67 @@ import Onboarding from './pages/Onboarding';
 import Notifications from './pages/Notifications';
 import DesignPreview from './pages/DesignPreview';
 import Layout from './components/Layout';
-import { api } from './api/client';
-
-// ─── Auth state helpers ──────────────────────────────────────────────────────
-
-const LS_ONBOARDING_DONE = 'onboarding_done';
-const LS_AUTH_TOKEN = 'auth_token';
-const LS_PIN_SET = 'pin_set';
-
-function isOnboardingDone(): boolean {
-  return localStorage.getItem(LS_ONBOARDING_DONE) === 'true';
-}
-
-function hasAuthToken(): boolean {
-  return !!localStorage.getItem(LS_AUTH_TOKEN);
-}
-
-function isPinSet(): boolean {
-  return localStorage.getItem(LS_PIN_SET) === 'true';
-}
-
-function isFullyAuthenticated(): boolean {
-  return hasAuthToken() && isPinSet();
-}
-
-type AppState = 'loading' | 'onboarding' | 'auth' | 'ready';
-
-function determineInitialState(): AppState {
-  if (!isOnboardingDone()) return 'onboarding';
-  if (!isFullyAuthenticated()) return 'auth';
-  return 'ready';
-}
+import { useAuthStore } from './stores/auth';
+import { Spinner, colors, spacing } from './design-system';
 
 // ═════════════════════════════════════════════════════════════════════════════
 
+type AppState = 'loading' | 'onboarding' | 'auth' | 'ready';
+
 export default function App() {
+  const {
+    isAuthenticated, isOnboardingDone, isPinSet,
+    restoreSession, markPinSet, logout,
+  } = useAuthStore();
   const [appState, setAppState] = useState<AppState>('loading');
 
+  // Listen for auth store changes to handle 401 logout
+  useEffect(() => {
+    // Subscribe to auth changes — if user gets logged out (401), go back to auth
+    const unsub = useAuthStore.subscribe((state) => {
+      if (!state.isAuthenticated && appState === 'ready') {
+        setAppState('auth');
+      }
+    });
+    return unsub;
+  }, [appState]);
+
+  // Initialize on mount
   useEffect(() => {
     (async () => {
-      const state = determineInitialState();
+      await restoreSession();
 
-      if (state === 'ready') {
-        // Returning user with token — restore token & try TG auth
-        const savedToken = localStorage.getItem(LS_AUTH_TOKEN);
-        if (savedToken) api.setToken(savedToken);
-
-        try {
-          const result = await api.authTelegram();
-          // Update token if backend returned a fresh one
-          if (result.accessToken) {
-            localStorage.setItem(LS_AUTH_TOKEN, result.accessToken);
-            api.setToken(result.accessToken);
-          }
-        } catch {
-          // TG auth failed but we have a stored token — proceed anyway
-        }
+      const state = useAuthStore.getState();
+      if (!state.isOnboardingDone) {
+        setAppState('onboarding');
+      } else if (!state.isAuthenticated || !state.isPinSet) {
+        setAppState('auth');
+      } else {
+        setAppState('ready');
       }
-
-      setAppState(state);
     })();
   }, []);
 
   // Called by Onboarding page when full flow completes
-  function handleOnboardingComplete(token?: string) {
-    if (token) {
-      localStorage.setItem(LS_AUTH_TOKEN, token);
-      api.setToken(token);
-    }
-    localStorage.setItem(LS_PIN_SET, 'true');
+  function handleOnboardingComplete() {
+    markPinSet();
     setAppState('ready');
   }
 
-  // Called when only intro slides are done (user skips to auth screen)
-  function handleIntroComplete() {
-    localStorage.setItem(LS_ONBOARDING_DONE, 'true');
-  }
-
   if (appState === 'loading') {
-    return <div className="page"><div className="loader">Загрузка...</div></div>;
+    return (
+      <div style={{
+        minHeight: '100vh',
+        background: colors.background,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexDirection: 'column',
+        gap: spacing[3],
+      }}>
+        <Spinner size={32} />
+      </div>
+    );
   }
 
   // Onboarding: show intro slides → telegram login → PIN → biometric → done
@@ -104,7 +86,6 @@ export default function App() {
             element={
               <Onboarding
                 startStep="intro"
-                onIntroComplete={handleIntroComplete}
                 onComplete={handleOnboardingComplete}
               />
             }
@@ -124,7 +105,6 @@ export default function App() {
             element={
               <Onboarding
                 startStep="welcome"
-                onIntroComplete={handleIntroComplete}
                 onComplete={handleOnboardingComplete}
               />
             }

@@ -13,6 +13,7 @@ import {
 } from '../design-system';
 import { easing } from '../design-system';
 import { api } from '../api/client';
+import { useAuthStore } from '../stores/auth';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -54,12 +55,10 @@ function WalletQrIllustration() {
       boxShadow: shadows.glowLg,
       position: 'relative',
     }}>
-      {/* Wallet body */}
       <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
         <rect x="8" y="16" width="48" height="36" rx="6" stroke={colors.primaryLight} strokeWidth="2.5" />
         <rect x="36" y="28" width="16" height="12" rx="3" stroke={colors.primaryLight} strokeWidth="2" />
         <circle cx="44" cy="34" r="2" fill={colors.primaryLight} />
-        {/* QR mini */}
         <rect x="14" y="22" width="14" height="14" rx="2" stroke={colors.textSecondary} strokeWidth="1.5" opacity={0.6} />
         <rect x="17" y="25" width="3" height="3" fill={colors.textSecondary} opacity={0.6} />
         <rect x="22" y="25" width="3" height="3" fill={colors.textSecondary} opacity={0.6} />
@@ -83,13 +82,10 @@ function ConversionIllustration() {
       boxShadow: `0 0 24px rgba(0,200,150,0.2)`,
     }}>
       <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
-        {/* USDT circle */}
         <circle cx="22" cy="24" r="12" stroke={colors.success} strokeWidth="2" />
         <text x="22" y="28" textAnchor="middle" fill={colors.success} fontSize="11" fontWeight="700" fontFamily="sans-serif">$</text>
-        {/* RUB circle */}
         <circle cx="42" cy="40" r="12" stroke={colors.primaryLight} strokeWidth="2" />
         <text x="42" y="44" textAnchor="middle" fill={colors.primaryLight} fontSize="11" fontWeight="700" fontFamily="sans-serif">₽</text>
-        {/* Arrows */}
         <path d="M32 20l4-3v6z" fill={colors.success} opacity={0.8} />
         <line x1="28" y1="20" x2="34" y2="17" stroke={colors.success} strokeWidth="1.5" opacity={0.8} />
         <path d="M32 44l-4 3v-6z" fill={colors.primaryLight} opacity={0.8} />
@@ -126,7 +122,6 @@ function ShieldIllustration() {
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        {/* Lock */}
         <rect x="27" y="42" width="10" height="8" rx="2" stroke={colors.textSecondary} strokeWidth="1.5" opacity={0.5} />
         <path d="M30 42v-3a2 2 0 014 0v3" stroke={colors.textSecondary} strokeWidth="1.5" opacity={0.5} />
       </svg>
@@ -140,6 +135,15 @@ function TelegramIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
       <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.479.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" />
+    </svg>
+  );
+}
+
+function DevIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="16 18 22 12 16 6" />
+      <polyline points="8 6 2 12 8 18" />
     </svg>
   );
 }
@@ -327,7 +331,6 @@ function IntroSlides({ onComplete }: IntroSlidesProps) {
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
-      {/* Skip button */}
       {!isLast && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: spacing[2] }}>
           <Button variant="ghost" size="sm" onClick={onComplete}>
@@ -337,7 +340,6 @@ function IntroSlides({ onComplete }: IntroSlidesProps) {
       )}
       {isLast && <div style={{ height: 44 }} />}
 
-      {/* Slide content */}
       <div style={slideContentStyle}>
         <div style={{ marginBottom: spacing[8] }}>
           {slide.icon}
@@ -352,7 +354,6 @@ function IntroSlides({ onComplete }: IntroSlidesProps) {
         </Text>
       </div>
 
-      {/* Bottom: dots + button */}
       <div style={{ paddingBottom: spacing[8] }}>
         <SlideDots count={SLIDES.length} active={active} />
 
@@ -432,7 +433,6 @@ function PinPad({ title, subtitle, value, error, shaking, onDigit, onDelete }: P
         </div>
       </FadeUp>
 
-      {/* Dots */}
       <div
         style={{
           display: 'flex',
@@ -446,7 +446,6 @@ function PinPad({ title, subtitle, value, error, shaking, onDigit, onDelete }: P
         ))}
       </div>
 
-      {/* Error text */}
       <div style={{ height: 28, display: 'flex', alignItems: 'center' }}>
         {error && (
           <Text size="xs" color={colors.error} style={{ animation: 'ds-fade-in 200ms ease' }}>
@@ -457,7 +456,6 @@ function PinPad({ title, subtitle, value, error, shaking, onDigit, onDelete }: P
 
       <Spacer size={4} />
 
-      {/* Numpad */}
       <div style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(3, 72px)',
@@ -500,16 +498,28 @@ interface OnboardingProps {
 
 export default function Onboarding({ startStep = 'intro', onIntroComplete, onComplete }: OnboardingProps) {
   const navigate = useNavigate();
+  const {
+    user, loading: authLoading, error: authStoreError,
+    loginTelegram, loginDev, setupPin, markOnboardingDone,
+  } = useAuthStore();
   const [step, setStep] = useState<Step>(startStep);
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinError, setPinError] = useState('');
+  const [pinSaving, setPinSaving] = useState(false);
   const [shaking, setShaking] = useState(false);
   const [transitioning, setTransitioning] = useState(false);
-  const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const authTokenRef = useRef<string | undefined>();
-  const userName = 'Алексей';
+
+  const isTelegram = api.constructor && (api as any).constructor.isTelegramEnv
+    ? (api as any).constructor.isTelegramEnv()
+    : !!(window as any).Telegram?.WebApp?.initData;
+  const hasDevToken = !!import.meta.env.VITE_DEV_TOKEN;
+  const showDevButton = !isTelegram && hasDevToken;
+
+  // Derive user name from store or fallback
+  const userName = user?.telegramId ? `User` : 'User';
 
   // ─── Step transition ───────────────────────────────────────────────────
 
@@ -539,9 +549,25 @@ export default function Onboarding({ startStep = 'intro', onIntroComplete, onCom
     setConfirmPin(next);
     haptic();
     if (next.length === 4) {
-      setTimeout(() => {
+      setTimeout(async () => {
         if (next === pin) {
-          goTo('biometric');
+          // Send PIN to backend
+          setPinSaving(true);
+          try {
+            await setupPin(next);
+            setPinSaving(false);
+            goTo('biometric');
+          } catch (err: any) {
+            setPinSaving(false);
+            setPinError(err.message || 'Не удалось сохранить PIN');
+            setShaking(true);
+            hapticError();
+            setTimeout(() => {
+              setShaking(false);
+              setConfirmPin('');
+              setPinError('');
+            }, 1200);
+          }
         } else {
           setPinError('PIN-коды не совпадают');
           setShaking(true);
@@ -564,27 +590,41 @@ export default function Onboarding({ startStep = 'intro', onIntroComplete, onCom
     try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred?.('error'); } catch {}
   }
 
+  // ─── Telegram Auth ─────────────────────────────────────────────────────
+
   async function handleTelegramAuth() {
     haptic();
-    setAuthLoading(true);
     setAuthError('');
     try {
-      const result = await api.authTelegram();
-      authTokenRef.current = result.accessToken || result.token;
+      const result = await loginTelegram();
+      // If user already has PIN set, skip PIN creation
+      if (useAuthStore.getState().isPinSet) {
+        onComplete?.(localStorage.getItem('auth_token') || undefined);
+        navigate('/');
+        return;
+      }
       goTo('create-pin');
-    } catch {
-      // In dev/preview mode, proceed without real token
-      authTokenRef.current = undefined;
+    } catch (err: any) {
+      setAuthError(err.message || 'Ошибка авторизации');
+    }
+  }
+
+  // ─── Dev Auth ──────────────────────────────────────────────────────────
+
+  async function handleDevAuth() {
+    setAuthError('');
+    try {
+      await loginDev();
       goTo('create-pin');
-    } finally {
-      setAuthLoading(false);
+    } catch (err: any) {
+      setAuthError(err.message || 'Ошибка dev-авторизации');
     }
   }
 
   // ─── Flow completion ───────────────────────────────────────────────────
 
   function handleFinish() {
-    onComplete?.(authTokenRef.current);
+    onComplete?.(localStorage.getItem('auth_token') || undefined);
     navigate('/');
   }
 
@@ -626,12 +666,14 @@ export default function Onboarding({ startStep = 'intro', onIntroComplete, onCom
   // ─── Step: Intro slides ────────────────────────────────────────────────
 
   if (step === 'intro') {
-    return <IntroSlides onComplete={() => { onIntroComplete?.(); goTo('welcome'); }} />;
+    return <IntroSlides onComplete={() => { onIntroComplete?.(); markOnboardingDone(); goTo('welcome'); }} />;
   }
 
   // ─── Step: Welcome (Telegram login) ────────────────────────────────────
 
   if (step === 'welcome') {
+    const displayError = authError || authStoreError;
+
     return (
       <div style={{ ...pageStyle, justifyContent: 'center', alignItems: 'center' }}>
         {/* Logo / glow */}
@@ -668,6 +710,7 @@ export default function Onboarding({ startStep = 'intro', onIntroComplete, onCom
 
         <FadeUp delay={240}>
           <div style={{ width: '100%', maxWidth: 320 }}>
+            {/* Main Telegram login button */}
             <Button
               fullWidth
               size="lg"
@@ -678,11 +721,45 @@ export default function Onboarding({ startStep = 'intro', onIntroComplete, onCom
               {authLoading ? 'Подключение...' : 'Войти через Telegram'}
             </Button>
 
-            {authError && (
+            {/* Dev mode button — only outside Telegram and when VITE_DEV_TOKEN is set */}
+            {showDevButton && (
+              <>
+                <Spacer size={3} />
+                <Button
+                  fullWidth
+                  size="lg"
+                  variant="secondary"
+                  icon={authLoading ? <Spinner size={18} /> : <DevIcon />}
+                  onClick={handleDevAuth}
+                  disabled={authLoading}
+                >
+                  Войти как тестовый пользователь
+                </Button>
+              </>
+            )}
+
+            {/* Not in Telegram and no dev token — show hint */}
+            {!isTelegram && !hasDevToken && (
+              <>
+                <Spacer size={3} />
+                <div style={{
+                  padding: `${spacing[3]}px ${spacing[4]}px`,
+                  background: 'rgba(255,184,0,0.08)',
+                  border: '1px solid rgba(255,184,0,0.25)',
+                  borderRadius: radii.lg,
+                }}>
+                  <Text size="xs" color={colors.warning} style={{ display: 'block', lineHeight: 1.5 }}>
+                    Приложение запущено вне Telegram. Для тестирования добавьте VITE_DEV_TOKEN в .env
+                  </Text>
+                </div>
+              </>
+            )}
+
+            {displayError && (
               <>
                 <Spacer size={2} />
                 <Text size="xs" color={colors.error} align="center" style={{ display: 'block' }}>
-                  {authError}
+                  {displayError}
                 </Text>
               </>
             )}
@@ -732,15 +809,23 @@ export default function Onboarding({ startStep = 'intro', onIntroComplete, onCom
     return (
       <div style={pageStyle}>
         <StepProgress current="confirm-pin" />
-        <PinPad
-          title="Повторите PIN-код"
-          subtitle="Введите PIN-код ещё раз"
-          value={confirmPin}
-          error={pinError}
-          shaking={shaking}
-          onDigit={handleConfirmDigit}
-          onDelete={() => { setConfirmPin(confirmPin.slice(0, -1)); setPinError(''); }}
-        />
+        {pinSaving ? (
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+            <Spinner size={32} />
+            <Spacer size={3} />
+            <Text size="sm" color={colors.textSecondary}>Сохраняем PIN...</Text>
+          </div>
+        ) : (
+          <PinPad
+            title="Повторите PIN-код"
+            subtitle="Введите PIN-код ещё раз"
+            value={confirmPin}
+            error={pinError}
+            shaking={shaking}
+            onDigit={handleConfirmDigit}
+            onDelete={() => { setConfirmPin(confirmPin.slice(0, -1)); setPinError(''); }}
+          />
+        )}
       </div>
     );
   }
@@ -808,7 +893,7 @@ export default function Onboarding({ startStep = 'intro', onIntroComplete, onCom
 
         <FadeUp delay={300}>
           <Text size="md" color={colors.textSecondary} style={{ display: 'block', textAlign: 'center' }}>
-            Добро пожаловать, {userName}
+            Добро пожаловать
           </Text>
         </FadeUp>
 

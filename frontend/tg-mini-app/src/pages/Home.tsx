@@ -382,7 +382,7 @@ export default function Home() {
               </Text>
             </div>
           </div>
-          <button style={bellBtnStyle} onClick={() => {}}>
+          <button style={bellBtnStyle} onClick={() => navigate('/notifications')}>
             <BellIcon />
             {/* notification dot */}
             <span style={{

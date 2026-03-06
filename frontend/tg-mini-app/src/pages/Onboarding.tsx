@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, type CSSProperties } from 'react';
+import { useState, useEffect, useCallback, useRef, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Button,
@@ -14,10 +14,17 @@ import { easing } from '../design-system';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-type Step = 'welcome' | 'create-pin' | 'confirm-pin' | 'biometric' | 'done';
+type Step = 'intro' | 'welcome' | 'create-pin' | 'confirm-pin' | 'biometric' | 'done';
 
-const STEP_ORDER: Step[] = ['welcome', 'create-pin', 'confirm-pin', 'biometric', 'done'];
 const PROGRESS_STEPS: Step[] = ['create-pin', 'confirm-pin', 'biometric'];
+
+// ─── Slide data ──────────────────────────────────────────────────────────────
+
+interface Slide {
+  icon: React.ReactNode;
+  title: string;
+  text: string;
+}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -25,6 +32,102 @@ function FadeUp({ delay, children }: { delay: number; children: React.ReactNode 
   return (
     <div className="ds-stagger ds-animate-fade-up" style={{ animationDelay: `${delay}ms` }}>
       {children}
+    </div>
+  );
+}
+
+// ─── Slide illustrations ─────────────────────────────────────────────────────
+
+function WalletQrIllustration() {
+  return (
+    <div style={{
+      width: 120,
+      height: 120,
+      borderRadius: 28,
+      background: `linear-gradient(135deg, rgba(39,24,126,0.25), rgba(61,43,168,0.12))`,
+      border: `1.5px solid ${colors.primaryLight}`,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      boxShadow: shadows.glowLg,
+      position: 'relative',
+    }}>
+      {/* Wallet body */}
+      <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+        <rect x="8" y="16" width="48" height="36" rx="6" stroke={colors.primaryLight} strokeWidth="2.5" />
+        <rect x="36" y="28" width="16" height="12" rx="3" stroke={colors.primaryLight} strokeWidth="2" />
+        <circle cx="44" cy="34" r="2" fill={colors.primaryLight} />
+        {/* QR mini */}
+        <rect x="14" y="22" width="14" height="14" rx="2" stroke={colors.textSecondary} strokeWidth="1.5" opacity={0.6} />
+        <rect x="17" y="25" width="3" height="3" fill={colors.textSecondary} opacity={0.6} />
+        <rect x="22" y="25" width="3" height="3" fill={colors.textSecondary} opacity={0.6} />
+        <rect x="17" y="30" width="3" height="3" fill={colors.textSecondary} opacity={0.6} />
+      </svg>
+    </div>
+  );
+}
+
+function ConversionIllustration() {
+  return (
+    <div style={{
+      width: 120,
+      height: 120,
+      borderRadius: 28,
+      background: `linear-gradient(135deg, rgba(0,200,150,0.15), rgba(0,200,150,0.05))`,
+      border: `1.5px solid ${colors.success}`,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      boxShadow: `0 0 24px rgba(0,200,150,0.2)`,
+    }}>
+      <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+        {/* USDT circle */}
+        <circle cx="22" cy="24" r="12" stroke={colors.success} strokeWidth="2" />
+        <text x="22" y="28" textAnchor="middle" fill={colors.success} fontSize="11" fontWeight="700" fontFamily="sans-serif">$</text>
+        {/* RUB circle */}
+        <circle cx="42" cy="40" r="12" stroke={colors.primaryLight} strokeWidth="2" />
+        <text x="42" y="44" textAnchor="middle" fill={colors.primaryLight} fontSize="11" fontWeight="700" fontFamily="sans-serif">₽</text>
+        {/* Arrows */}
+        <path d="M32 20l4-3v6z" fill={colors.success} opacity={0.8} />
+        <line x1="28" y1="20" x2="34" y2="17" stroke={colors.success} strokeWidth="1.5" opacity={0.8} />
+        <path d="M32 44l-4 3v-6z" fill={colors.primaryLight} opacity={0.8} />
+        <line x1="36" y1="44" x2="30" y2="47" stroke={colors.primaryLight} strokeWidth="1.5" opacity={0.8} />
+      </svg>
+    </div>
+  );
+}
+
+function ShieldIllustration() {
+  return (
+    <div style={{
+      width: 120,
+      height: 120,
+      borderRadius: 28,
+      background: `linear-gradient(135deg, rgba(39,24,126,0.2), rgba(61,43,168,0.08))`,
+      border: `1.5px solid ${colors.primaryLight}`,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      boxShadow: shadows.glowLg,
+    }}>
+      <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+        <path
+          d="M32 6L10 18v14c0 14.4 9.4 27.8 22 32 12.6-4.2 22-17.6 22-32V18L32 6z"
+          stroke={colors.primaryLight}
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M24 32l6 6 10-12"
+          stroke={colors.success}
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {/* Lock */}
+        <rect x="27" y="42" width="10" height="8" rx="2" stroke={colors.textSecondary} strokeWidth="1.5" opacity={0.5} />
+        <path d="M30 42v-3a2 2 0 014 0v3" stroke={colors.textSecondary} strokeWidth="1.5" opacity={0.5} />
+      </svg>
     </div>
   );
 }
@@ -42,12 +145,10 @@ function TelegramIcon() {
 function FaceIdIcon({ size = 64 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" fill="none" stroke={colors.primaryLight} strokeWidth="2.5" strokeLinecap="round">
-      {/* corners */}
       <path d="M8 20V12a4 4 0 014-4h8" />
       <path d="M44 8h8a4 4 0 014 4v8" />
       <path d="M56 44v8a4 4 0 01-4 4h-8" />
       <path d="M20 56h-8a4 4 0 01-4-4v-8" />
-      {/* face */}
       <circle cx="24" cy="26" r="2" fill={colors.primaryLight} stroke="none" />
       <circle cx="40" cy="26" r="2" fill={colors.primaryLight} stroke="none" />
       <line x1="32" y1="24" x2="32" y2="34" />
@@ -80,7 +181,7 @@ function CheckAnimated({ size = 80 }: { size?: number }) {
   );
 }
 
-// ─── Progress Bar ────────────────────────────────────────────────────────────
+// ─── Progress Bar (PIN steps) ────────────────────────────────────────────────
 
 function StepProgress({ current }: { current: Step }) {
   const idx = PROGRESS_STEPS.indexOf(current);
@@ -102,6 +203,163 @@ function StepProgress({ current }: { current: Step }) {
         borderRadius: radii.full,
         transition: `width 400ms ${easing.default}`,
       }} />
+    </div>
+  );
+}
+
+// ─── Slide Dots ──────────────────────────────────────────────────────────────
+
+function SlideDots({ count, active }: { count: number; active: number }) {
+  return (
+    <div style={{ display: 'flex', gap: spacing[2], justifyContent: 'center' }}>
+      {Array.from({ length: count }).map((_, i) => (
+        <div
+          key={i}
+          style={{
+            width: active === i ? 24 : 8,
+            height: 8,
+            borderRadius: radii.full,
+            background: active === i ? colors.primaryLight : colors.surface2,
+            transition: 'all 300ms ease',
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+// ─── Intro Slides ────────────────────────────────────────────────────────────
+
+const SLIDES: Slide[] = [
+  {
+    icon: <WalletQrIllustration />,
+    title: 'Плати криптой везде',
+    text: 'Сканируй QR-код кассы и оплачивай покупки через USDT за 8 секунд',
+  },
+  {
+    icon: <ConversionIllustration />,
+    title: 'Честный курс без скрытых комиссий',
+    text: 'Видишь точную сумму в USDT и рублях до подтверждения оплаты',
+  },
+  {
+    icon: <ShieldIllustration />,
+    title: 'Безопасно и легально',
+    text: 'Лицензированный сервис с KYC верификацией и AML защитой',
+  },
+];
+
+interface IntroSlidesProps {
+  onComplete: () => void;
+}
+
+function IntroSlides({ onComplete }: IntroSlidesProps) {
+  const [active, setActive] = useState(0);
+  const [direction, setDirection] = useState<'left' | 'right'>('right');
+  const [animating, setAnimating] = useState(false);
+  const touchStartX = useRef(0);
+  const touchEndX = useRef(0);
+  const isLast = active === SLIDES.length - 1;
+
+  function goToSlide(next: number) {
+    if (next === active || animating) return;
+    setDirection(next > active ? 'right' : 'left');
+    setAnimating(true);
+    setTimeout(() => {
+      setActive(next);
+      setTimeout(() => setAnimating(false), 50);
+    }, 200);
+  }
+
+  function handleNext() {
+    if (isLast) {
+      onComplete();
+    } else {
+      goToSlide(active + 1);
+    }
+  }
+
+  function handleTouchStart(e: React.TouchEvent) {
+    touchStartX.current = e.touches[0].clientX;
+  }
+
+  function handleTouchMove(e: React.TouchEvent) {
+    touchEndX.current = e.touches[0].clientX;
+  }
+
+  function handleTouchEnd() {
+    const diff = touchStartX.current - touchEndX.current;
+    const threshold = 50;
+    if (diff > threshold && active < SLIDES.length - 1) {
+      goToSlide(active + 1);
+    } else if (diff < -threshold && active > 0) {
+      goToSlide(active - 1);
+    }
+  }
+
+  const slide = SLIDES[active];
+
+  const slideContentStyle: CSSProperties = {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    textAlign: 'center',
+    flex: 1,
+    justifyContent: 'center',
+    opacity: animating ? 0 : 1,
+    transform: animating
+      ? `translateX(${direction === 'right' ? '-24px' : '24px'})`
+      : 'translateX(0)',
+    transition: `opacity 200ms ${easing.default}, transform 200ms ${easing.default}`,
+  };
+
+  return (
+    <div
+      style={{
+        padding: spacing[4],
+        minHeight: '100vh',
+        background: colors.background,
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+    >
+      {/* Skip button */}
+      {!isLast && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: spacing[2] }}>
+          <Button variant="ghost" size="sm" onClick={onComplete}>
+            Пропустить
+          </Button>
+        </div>
+      )}
+      {isLast && <div style={{ height: 44 }} />}
+
+      {/* Slide content */}
+      <div style={slideContentStyle}>
+        <div style={{ marginBottom: spacing[8] }}>
+          {slide.icon}
+        </div>
+
+        <Text size="xl" weight="bold" style={{ display: 'block', marginBottom: spacing[3], lineHeight: 1.3, maxWidth: 280 }}>
+          {slide.title}
+        </Text>
+
+        <Text size="sm" color={colors.textSecondary} style={{ display: 'block', lineHeight: 1.6, maxWidth: 300 }}>
+          {slide.text}
+        </Text>
+      </div>
+
+      {/* Bottom: dots + button */}
+      <div style={{ paddingBottom: spacing[8] }}>
+        <SlideDots count={SLIDES.length} active={active} />
+
+        <Spacer size={6} />
+
+        <Button fullWidth size="lg" onClick={handleNext}>
+          {isLast ? 'Начать' : 'Далее'}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -234,7 +492,7 @@ function PinPad({ title, subtitle, value, error, shaking, onDigit, onDelete }: P
 
 export default function Onboarding() {
   const navigate = useNavigate();
-  const [step, setStep] = useState<Step>('welcome');
+  const [step, setStep] = useState<Step>('intro');
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinError, setPinError] = useState('');
@@ -300,7 +558,7 @@ export default function Onboarding() {
     goTo('create-pin');
   }
 
-  // ─── Inject shake keyframe ─────────────────────────────────────────────
+  // ─── Inject keyframes ──────────────────────────────────────────────────
 
   useEffect(() => {
     const id = 'onb-keyframes';
@@ -335,7 +593,13 @@ export default function Onboarding() {
     transition: `opacity 250ms ${easing.default}, transform 250ms ${easing.default}`,
   };
 
-  // ─── Step: Welcome ─────────────────────────────────────────────────────
+  // ─── Step: Intro slides ────────────────────────────────────────────────
+
+  if (step === 'intro') {
+    return <IntroSlides onComplete={() => goTo('welcome')} />;
+  }
+
+  // ─── Step: Welcome (Telegram login) ────────────────────────────────────
 
   if (step === 'welcome') {
     return (

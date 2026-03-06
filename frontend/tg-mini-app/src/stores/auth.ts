@@ -3,7 +3,6 @@ import { api } from '../api/client';
 
 // ─── localStorage keys ───────────────────────────────────────────────────────
 
-const LS_ACCESS_TOKEN = 'auth_token';
 const LS_REFRESH_TOKEN = 'auth_refresh_token';
 const LS_PIN_SET = 'pin_set';
 const LS_ONBOARDING_DONE = 'onboarding_done';
@@ -11,9 +10,12 @@ const LS_USER = 'auth_user';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-interface AuthUser {
+export interface AuthUser {
   id: string;
   telegramId: string;
+  firstName?: string;
+  lastName?: string;
+  username?: string;
   hasPin: boolean;
   kycStatus?: string;
   referralCode?: string;
@@ -57,20 +59,16 @@ export const useAuthStore = create<AuthStore>((set, get) => {
 
     /**
      * Restore saved session on app startup.
-     * If token exists, set it on the API client.
-     * If refresh token exists and access token is expired, try refreshing.
+     * Token is auto-restored by ApiClient constructor from localStorage.
      */
     restoreSession: async () => {
-      const accessToken = localStorage.getItem(LS_ACCESS_TOKEN);
       const refreshToken = localStorage.getItem(LS_REFRESH_TOKEN);
       const savedUser = localStorage.getItem(LS_USER);
 
-      if (!accessToken) {
+      if (!api.getToken()) {
         set({ isAuthenticated: false });
         return;
       }
-
-      api.setToken(accessToken);
 
       // Restore user object from localStorage
       let user: AuthUser | null = null;
@@ -91,7 +89,6 @@ export const useAuthStore = create<AuthStore>((set, get) => {
         if (refreshToken) {
           try {
             const result = await api.refreshAccessToken(refreshToken);
-            localStorage.setItem(LS_ACCESS_TOKEN, result.accessToken);
             localStorage.setItem(LS_REFRESH_TOKEN, result.refreshToken);
             set({ isAuthenticated: true, user });
           } catch {
@@ -114,12 +111,14 @@ export const useAuthStore = create<AuthStore>((set, get) => {
         const user: AuthUser = {
           id: result.user.id,
           telegramId: result.user.telegramId,
+          firstName: result.user.firstName,
+          lastName: result.user.lastName,
+          username: result.user.username,
           hasPin: result.user.hasPin,
           kycStatus: result.user.kycStatus,
           referralCode: result.user.referralCode,
         };
 
-        localStorage.setItem(LS_ACCESS_TOKEN, result.accessToken);
         if (result.refreshToken) {
           localStorage.setItem(LS_REFRESH_TOKEN, result.refreshToken);
         }
@@ -151,7 +150,6 @@ export const useAuthStore = create<AuthStore>((set, get) => {
       try {
         const result = await api.authDev();
 
-        localStorage.setItem(LS_ACCESS_TOKEN, result.accessToken);
         localStorage.setItem(LS_USER, JSON.stringify(result.user));
 
         set({
@@ -195,7 +193,6 @@ export const useAuthStore = create<AuthStore>((set, get) => {
     },
 
     logout: () => {
-      localStorage.removeItem(LS_ACCESS_TOKEN);
       localStorage.removeItem(LS_REFRESH_TOKEN);
       localStorage.removeItem(LS_USER);
       localStorage.removeItem(LS_PIN_SET);

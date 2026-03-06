@@ -1,5 +1,6 @@
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 const DEV_TOKEN = import.meta.env.VITE_DEV_TOKEN || '';
+const LS_ACCESS_TOKEN = 'auth_token';
 
 type UnauthorizedHandler = () => void;
 
@@ -7,8 +8,17 @@ class ApiClient {
   private token: string | null = null;
   private onUnauthorized: UnauthorizedHandler | null = null;
 
+  constructor() {
+    // Auto-restore token from localStorage on init
+    const saved = localStorage.getItem(LS_ACCESS_TOKEN);
+    if (saved) {
+      this.token = saved;
+    }
+  }
+
   setToken(token: string) {
     this.token = token;
+    localStorage.setItem(LS_ACCESS_TOKEN, token);
   }
 
   getToken(): string | null {
@@ -17,6 +27,7 @@ class ApiClient {
 
   clearToken() {
     this.token = null;
+    localStorage.removeItem(LS_ACCESS_TOKEN);
   }
 
   setOnUnauthorized(handler: UnauthorizedHandler) {
@@ -40,9 +51,12 @@ class ApiClient {
 
     const json = await response.json().catch(() => null);
 
-    // Handle 401 — trigger logout
+    // Handle 401 — clear token, trigger logout, redirect to login
     if (response.status === 401) {
       this.token = null;
+      localStorage.removeItem(LS_ACCESS_TOKEN);
+      localStorage.removeItem('auth_refresh_token');
+      localStorage.removeItem('auth_user');
       this.onUnauthorized?.();
       const errMsg = json?.error?.message;
       throw new Error(
@@ -85,6 +99,13 @@ class ApiClient {
     });
   }
 
+  async patch(path: string, body?: any) {
+    return this.request(path, {
+      method: 'PATCH',
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
   /**
    * Authenticate via Telegram initData.
    * Returns { accessToken, refreshToken, user, isNew }.
@@ -92,7 +113,16 @@ class ApiClient {
   async authTelegram(): Promise<{
     accessToken: string;
     refreshToken?: string;
-    user: { id: string; telegramId: string; hasPin: boolean; kycStatus: string; referralCode: string };
+    user: {
+      id: string;
+      telegramId: string;
+      firstName?: string;
+      lastName?: string;
+      username?: string;
+      hasPin: boolean;
+      kycStatus: string;
+      referralCode: string;
+    };
     isNew: boolean;
   }> {
     const tg = (window as any).Telegram?.WebApp;
@@ -104,7 +134,7 @@ class ApiClient {
       initData: tg.initData,
     });
 
-    this.token = result.accessToken;
+    this.setToken(result.accessToken);
     return result;
   }
 
@@ -121,12 +151,12 @@ class ApiClient {
       throw new Error('VITE_DEV_TOKEN is not configured');
     }
     // Use the dev token directly as an access token
-    this.token = DEV_TOKEN;
+    this.setToken(DEV_TOKEN);
     // Verify it works by fetching balance (will 401 if invalid)
     try {
       await this.get('/wallet/balance');
     } catch (err: any) {
-      this.token = null;
+      this.clearToken();
       throw new Error('Dev token is invalid: ' + err.message);
     }
     return {
@@ -155,7 +185,7 @@ class ApiClient {
    */
   async refreshAccessToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
     const result = await this.post('/auth/refresh', { refreshToken });
-    this.token = result.accessToken;
+    this.setToken(result.accessToken);
     return result;
   }
 

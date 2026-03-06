@@ -35,97 +35,6 @@ interface Transaction {
   createdAt: string;
 }
 
-// ─── Mock data ───────────────────────────────────────────────────────────────
-
-const today = new Date();
-const yesterday = new Date(today);
-yesterday.setDate(yesterday.getDate() - 1);
-const dayBefore = new Date(today);
-dayBefore.setDate(dayBefore.getDate() - 2);
-
-function mockDate(d: Date, h: number, m: number): string {
-  const r = new Date(d);
-  r.setHours(h, m, 0, 0);
-  return r.toISOString();
-}
-
-const MOCK_TRANSACTIONS: Transaction[] = [
-  {
-    id: 'tx-1',
-    type: 'PAYMENT_QR',
-    status: 'COMPLETED',
-    network: 'TRON_USDT',
-    amount: '4.80',
-    fiatAmount: '444',
-    fiatCurrency: 'RUB',
-    exchangeRate: '92.5',
-    fee: '0.02',
-    recipient: 'Coffee House',
-    createdAt: mockDate(today, 14, 32),
-  },
-  {
-    id: 'tx-2',
-    type: 'DEPOSIT',
-    status: 'COMPLETED',
-    network: 'TRON_USDT',
-    amount: '500.00',
-    fiatAmount: '46250',
-    fiatCurrency: 'RUB',
-    exchangeRate: '92.5',
-    createdAt: mockDate(today, 10, 15),
-  },
-  {
-    id: 'tx-3',
-    type: 'PAYMENT_QR',
-    status: 'COMPLETED',
-    network: 'TRON_USDT',
-    amount: '12.40',
-    fiatAmount: '1147',
-    fiatCurrency: 'RUB',
-    exchangeRate: '92.5',
-    fee: '0.06',
-    recipient: 'Яндекс.Еда',
-    createdAt: mockDate(yesterday, 19, 45),
-  },
-  {
-    id: 'tx-4',
-    type: 'WITHDRAWAL',
-    status: 'PENDING',
-    network: 'TRON_USDT',
-    amount: '200.00',
-    fiatAmount: '18500',
-    fiatCurrency: 'RUB',
-    exchangeRate: '92.5',
-    fee: '1.00',
-    recipient: 'Карта •• 4567',
-    createdAt: mockDate(yesterday, 11, 20),
-  },
-  {
-    id: 'tx-5',
-    type: 'PAYMENT_QR',
-    status: 'COMPLETED',
-    network: 'TRON_USDT',
-    amount: '8.65',
-    fiatAmount: '800',
-    fiatCurrency: 'RUB',
-    exchangeRate: '92.5',
-    fee: '0.04',
-    recipient: 'Пятёрочка',
-    createdAt: mockDate(dayBefore, 16, 30),
-  },
-  {
-    id: 'tx-6',
-    type: 'DEPOSIT',
-    status: 'COMPLETED',
-    network: 'TRON_USDT',
-    amount: '1000.00',
-    fiatAmount: '92500',
-    fiatCurrency: 'RUB',
-    exchangeRate: '92.5',
-    createdAt: mockDate(dayBefore, 9, 0),
-  },
-];
-
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function mapTxType(t: string): 'deposit' | 'payment' | 'withdrawal' | 'swap' {
@@ -235,8 +144,7 @@ export default function History() {
     fetchTransactions(50);
   }, []);
 
-  // Use real data or fallback to mock
-  const allTx: Transaction[] = transactions.length > 0 ? transactions : MOCK_TRANSACTIONS;
+  const allTx: Transaction[] = transactions;
 
   // Apply filter
   const filtered = allTx.filter((tx) => {

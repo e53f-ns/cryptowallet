@@ -1,8 +1,10 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, useEffect, type CSSProperties } from 'react';
+import { api } from '../api/client';
 import {
   Button,
   Text,
   Spacer,
+  Skeleton,
   colors,
   spacing,
   radii,
@@ -22,16 +24,6 @@ interface Notification {
   read: boolean;
 }
 
-// ─── Mock data ───────────────────────────────────────────────────────────────
-
-const INITIAL_NOTIFICATIONS: Notification[] = [
-  { id: '1', type: 'success', text: 'Оплата прошла успешно — 1 250 ₽', time: '2 мин назад', read: false },
-  { id: '2', type: 'info', text: 'Пополнение +500 USDT зачислено', time: '1 час назад', read: false },
-  { id: '3', type: 'warning', text: 'Курс USDT вырос на 2.3%', time: '3 часа назад', read: false },
-  { id: '4', type: 'error', text: 'Вывод на карту отклонён', time: 'Вчера', read: true },
-  { id: '5', type: 'info', text: 'Добро пожаловать в RightWallet!', time: '3 дня назад', read: true },
-];
-
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function FadeUp({ delay, children }: { delay: number; children: React.ReactNode }) {
@@ -40,6 +32,25 @@ function FadeUp({ delay, children }: { delay: number; children: React.ReactNode 
       {children}
     </div>
   );
+}
+
+function formatTimeAgo(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 1) return 'Только что';
+  if (minutes < 60) return `${minutes} мин назад`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} ${hours === 1 ? 'час' : hours < 5 ? 'часа' : 'часов'} назад`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'Вчера';
+  return `${days} дн. назад`;
+}
+
+function mapNotifType(type: string): NotifType {
+  if (type === 'SUCCESS' || type === 'success') return 'success';
+  if (type === 'WARNING' || type === 'warning') return 'warning';
+  if (type === 'ERROR' || type === 'error') return 'error';
+  return 'info';
 }
 
 const TYPE_COLORS: Record<NotifType, string> = {
@@ -139,20 +150,52 @@ function CheckAllIcon() {
 // ═════════════════════════════════════════════════════════════════════════════
 
 export default function Notifications() {
-  const [notifications, setNotifications] = useState<Notification[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    loadNotifications();
+  }, []);
+
+  async function loadNotifications() {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.get('/notifications');
+      const items: Notification[] = (data.notifications || data || []).map((n: any) => ({
+        id: n.id,
+        type: mapNotifType(n.type),
+        text: n.message || n.text || '',
+        time: n.createdAt ? formatTimeAgo(n.createdAt) : (n.time || ''),
+        read: n.read ?? n.isRead ?? false,
+      }));
+      setNotifications(items);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  function markRead(id: string) {
+  async function markRead(id: string) {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
-    try { (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('light'); } catch {}
+    try {
+      await api.patch('/notifications/read', { notificationIds: [id] });
+      (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('light');
+    } catch {}
   }
 
-  function markAllRead() {
+  async function markAllRead() {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred?.('success'); } catch {}
+    try {
+      await api.patch('/notifications/read', { all: true });
+      (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred?.('success');
+    } catch {}
   }
 
   // ─── Styles ────────────────────────────────────────────────────────────
@@ -189,6 +232,51 @@ export default function Notifications() {
     borderRadius: '50%',
     background: colors.primaryLight,
   };
+
+  // ─── Loading state ──────────────────────────────────────────────────────
+
+  if (loading) {
+    return (
+      <div style={pageStyle}>
+        <FadeUp delay={0}>
+          <Text size="xl" weight="bold" style={{ display: 'block', marginTop: spacing[2], marginBottom: spacing[6] }}>
+            Уведомления
+          </Text>
+        </FadeUp>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: spacing[2] }}>
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} height={72} radius={radii.lg} style={{ animationDelay: `${60 + i * 40}ms` }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // ─── Error state ────────────────────────────────────────────────────────
+
+  if (error) {
+    return (
+      <div style={pageStyle}>
+        <FadeUp delay={0}>
+          <Text size="xl" weight="bold" style={{ display: 'block', marginTop: spacing[2], marginBottom: spacing[6] }}>
+            Уведомления
+          </Text>
+        </FadeUp>
+        <FadeUp delay={60}>
+          <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            padding: `${spacing[8]}px 0`,
+            gap: spacing[3],
+          }}>
+            <Text size="sm" color={colors.error}>{error}</Text>
+            <Button size="sm" variant="secondary" onClick={loadNotifications}>Повторить</Button>
+          </div>
+        </FadeUp>
+      </div>
+    );
+  }
 
   // ─── Empty state ───────────────────────────────────────────────────────
 

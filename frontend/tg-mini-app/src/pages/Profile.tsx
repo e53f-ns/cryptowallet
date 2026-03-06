@@ -1,5 +1,7 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, useEffect, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuthStore } from '../stores/auth';
+import { api } from '../api/client';
 import {
   Button,
   Card,
@@ -7,7 +9,7 @@ import {
   Spacer,
   Badge,
   Avatar,
-  Divider,
+  Skeleton,
   colors,
   spacing,
   radii,
@@ -17,6 +19,28 @@ import {
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const NAV_BAR_HEIGHT = 80;
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+interface ProfileData {
+  id: string;
+  telegramId: string;
+  firstName: string | null;
+  lastName: string | null;
+  username: string | null;
+  kycStatus: string;
+  kycLevel: number;
+  hasPin: boolean;
+  referralCode: string;
+  referralsCount: number;
+  createdAt: string;
+  limits: {
+    dailyUsed: number;
+    dailyLimit: number;
+    monthlyUsed: number;
+    monthlyLimit: number;
+  } | null;
+}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -178,22 +202,51 @@ function InfoRow({ left, right, style }: { left: React.ReactNode; right: React.R
 
 export default function Profile() {
   const navigate = useNavigate();
+  const { user: authUser, logout } = useAuthStore();
 
-  // Mock user data
-  const userName = 'Алексей Иванов';
-  const tgUsername = '@alexivanov';
-  const kycVerified = false;
-  const referralCode = 'REF-7K3M9X';
-  const referralsCount = 3;
-  const bonusEarned = 12.50;
-  const dailyUsed = 150;
-  const dailyLimit = 1000;
-  const monthlyUsed = 2400;
-  const monthlyLimit = 15000;
+  const [profile, setProfile] = useState<ProfileData | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
   const [pinEnabled, setPinEnabled] = useState(true);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [refCopied, setRefCopied] = useState(false);
+
+  useEffect(() => {
+    loadProfile();
+  }, []);
+
+  async function loadProfile() {
+    setProfileLoading(true);
+    setProfileError(null);
+    try {
+      const data = await api.get('/user/profile');
+      setProfile(data);
+      setPinEnabled(data.hasPin);
+    } catch (err: any) {
+      setProfileError(err.message);
+    } finally {
+      setProfileLoading(false);
+    }
+  }
+
+  // Derived data — prefer API profile, fallback to auth store
+  const userName = profile
+    ? [profile.firstName, profile.lastName].filter(Boolean).join(' ') || 'User'
+    : authUser
+      ? [authUser.firstName, authUser.lastName].filter(Boolean).join(' ') || 'User'
+      : 'User';
+  const tgUsername = profile?.username
+    ? `@${profile.username}`
+    : authUser?.username
+      ? `@${authUser.username}`
+      : '';
+  const kycVerified = (profile?.kycStatus || authUser?.kycStatus) === 'VERIFIED'
+    || (profile?.kycStatus || authUser?.kycStatus) === 'FULL';
+  const kycStatus = profile?.kycStatus || authUser?.kycStatus || 'NONE';
+  const referralCode = profile?.referralCode || authUser?.referralCode || '';
+  const referralsCount = profile?.referralsCount ?? 0;
+  const limits = profile?.limits;
 
   async function copyReferral() {
     try {
@@ -220,11 +273,7 @@ export default function Profile() {
   }
 
   function handleLogout() {
-    try {
-      (window as any).Telegram?.WebApp?.close?.();
-    } catch {
-      navigate('/');
-    }
+    logout();
   }
 
   // ─── Styles ────────────────────────────────────────────────────────────
@@ -249,29 +298,56 @@ export default function Profile() {
       {/* Avatar + name */}
       <FadeUp delay={0}>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: `${spacing[6]}px 0 ${spacing[4]}px` }}>
-          <Avatar name={userName} size={72} />
-          <Spacer size={3} />
-          <Text size="lg" weight="bold" style={{ display: 'block' }}>{userName}</Text>
-          <Spacer size={1} />
-          <Text size="sm" color={colors.textSecondary}>{tgUsername}</Text>
-          <Spacer size={3} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: spacing[2] }}>
-            {kycVerified ? (
-              <Badge status="success" dot>Верифицирован</Badge>
-            ) : (
-              <Badge status="warning" dot>Не верифицирован</Badge>
-            )}
-          </div>
-          {!kycVerified && (
+          {profileLoading ? (
             <>
+              <Skeleton width={72} height={72} radius={36} />
               <Spacer size={3} />
-              <Button size="sm" onClick={() => navigate('/kyc')}>
-                Пройти верификацию
-              </Button>
+              <Skeleton width={140} height={22} />
+              <Spacer size={1} />
+              <Skeleton width={100} height={16} />
+            </>
+          ) : (
+            <>
+              <Avatar name={userName} size={72} />
+              <Spacer size={3} />
+              <Text size="lg" weight="bold" style={{ display: 'block' }}>{userName}</Text>
+              <Spacer size={1} />
+              {tgUsername && <Text size="sm" color={colors.textSecondary}>{tgUsername}</Text>}
+              <Spacer size={3} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: spacing[2] }}>
+                {kycVerified ? (
+                  <Badge status="success" dot>Верифицирован</Badge>
+                ) : (
+                  <Badge status="warning" dot>Не верифицирован</Badge>
+                )}
+              </div>
+              {!kycVerified && (
+                <>
+                  <Spacer size={3} />
+                  <Button size="sm" onClick={() => navigate('/kyc')}>
+                    Пройти верификацию
+                  </Button>
+                </>
+              )}
             </>
           )}
         </div>
       </FadeUp>
+
+      {profileError && (
+        <div style={{
+          padding: `${spacing[3]}px ${spacing[4]}px`,
+          background: 'rgba(239,68,68,0.1)',
+          border: '1px solid rgba(239,68,68,0.3)',
+          borderRadius: radii.lg,
+          marginBottom: spacing[4],
+          textAlign: 'center',
+        }}>
+          <Text size="xs" color={colors.error}>{profileError}</Text>
+          <Spacer size={2} />
+          <Button size="sm" variant="secondary" onClick={loadProfile}>Повторить</Button>
+        </div>
+      )}
 
       <Spacer size={2} />
 
@@ -296,50 +372,47 @@ export default function Profile() {
         <Card style={{ marginBottom: spacing[4] }}>
           <SectionHeader icon={<UsersIcon />} title="Реферальная программа" />
 
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: spacing[2],
-            padding: `${spacing[2]}px ${spacing[3]}px`,
-            background: colors.surface2,
-            borderRadius: radii.md,
-            marginBottom: spacing[3],
-          }}>
-            <Text size="sm" weight="semibold" mono style={{ flex: 1 }}>{referralCode}</Text>
-            <button
-              onClick={copyReferral}
-              style={{
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                color: refCopied ? colors.success : colors.textSecondary,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4,
-                padding: `${spacing[1]}px ${spacing[2]}px`,
-                borderRadius: radii.sm,
-                transition: 'all 150ms ease',
-              }}
-            >
-              {refCopied ? (
-                <Text size="xs" color={colors.success}>Скопировано</Text>
-              ) : (
-                <>
-                  <CopyIcon />
-                  <Text size="xs" color={colors.textSecondary}>Копировать</Text>
-                </>
-              )}
-            </button>
-          </div>
+          {referralCode && (
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: spacing[2],
+              padding: `${spacing[2]}px ${spacing[3]}px`,
+              background: colors.surface2,
+              borderRadius: radii.md,
+              marginBottom: spacing[3],
+            }}>
+              <Text size="sm" weight="semibold" mono style={{ flex: 1 }}>{referralCode}</Text>
+              <button
+                onClick={copyReferral}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: refCopied ? colors.success : colors.textSecondary,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: `${spacing[1]}px ${spacing[2]}px`,
+                  borderRadius: radii.sm,
+                  transition: 'all 150ms ease',
+                }}
+              >
+                {refCopied ? (
+                  <Text size="xs" color={colors.success}>Скопировано</Text>
+                ) : (
+                  <>
+                    <CopyIcon />
+                    <Text size="xs" color={colors.textSecondary}>Копировать</Text>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
 
           <InfoRow
             left={<Text size="sm" color={colors.textSecondary}>Рефералов</Text>}
             right={<Text size="sm" weight="semibold">{referralsCount}</Text>}
-          />
-          <div style={dividerLine} />
-          <InfoRow
-            left={<Text size="sm" color={colors.textSecondary}>Заработано бонусов</Text>}
-            right={<Text size="sm" weight="semibold" color={colors.success}>{bonusEarned} USDT</Text>}
           />
         </Card>
       </FadeUp>
@@ -348,8 +421,20 @@ export default function Profile() {
       <FadeUp delay={180}>
         <Card style={{ marginBottom: spacing[4] }}>
           <SectionHeader icon={<ChartIcon />} title="Лимиты" />
-          <ProgressBar value={dailyUsed} max={dailyLimit} label="Дневной лимит" />
-          <ProgressBar value={monthlyUsed} max={monthlyLimit} label="Месячный лимит" />
+          {profileLoading ? (
+            <>
+              <Skeleton height={30} />
+              <Spacer size={3} />
+              <Skeleton height={30} />
+            </>
+          ) : limits ? (
+            <>
+              <ProgressBar value={limits.dailyUsed} max={limits.dailyLimit} label="Дневной лимит" />
+              <ProgressBar value={limits.monthlyUsed} max={limits.monthlyLimit} label="Месячный лимит" />
+            </>
+          ) : (
+            <Text size="sm" color={colors.textMuted}>Нет данных о лимитах</Text>
+          )}
         </Card>
       </FadeUp>
 

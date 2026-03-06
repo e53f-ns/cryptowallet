@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWalletStore } from '../stores/wallet';
+import { useAuthStore } from '../stores/auth';
 import {
   Text,
   Spacer,
@@ -223,6 +224,7 @@ export default function Home() {
     balanceError, txError, rateError,
     fetchBalance, fetchTransactions, fetchRate,
   } = useWalletStore();
+  const { user } = useAuthStore();
   const navigate = useNavigate();
   const [balanceHidden, setBalanceHidden] = useState(false);
   const [greeting, setGreeting] = useState('');
@@ -392,13 +394,13 @@ export default function Home() {
       <FadeUp delay={0}>
         <div style={headerStyle}>
           <div style={greetingBlockStyle}>
-            <Avatar name="User" size={42} />
+            <Avatar name={user?.firstName || 'User'} size={42} />
             <div>
               <Text size="xs" color={colors.textSecondary} weight="medium">
                 {greeting}
               </Text>
               <Text size="lg" weight="bold" style={{ display: 'block', marginTop: 2 }}>
-                CryptoWallet
+                {user?.firstName || 'CryptoWallet'}
               </Text>
             </div>
           </div>

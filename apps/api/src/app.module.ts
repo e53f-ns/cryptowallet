@@ -11,6 +11,7 @@ import { VaultModule } from './vault/vault.module';
 import { SettlementModule } from './settlement/settlement.module';
 import { AdminModule } from './admin/admin.module';
 import { NotificationModule } from './notification/notification.module';
+import { UserModule } from './user/user.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { NotificationModule } from './notification/notification.module';
     SettlementModule,
     AdminModule,
     NotificationModule,
+    UserModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

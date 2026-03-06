@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWalletStore } from '../stores/wallet';
+import { useAuthStore } from '../stores/auth';
 
 // Animated counter hook
 function useAnimatedNumber(target: number, duration = 800) {
@@ -32,6 +33,7 @@ function useAnimatedNumber(target: number, duration = 800) {
 export default function Dashboard() {
   const { wallets, totalFiat, transactions, loading, fetchBalance, fetchTransactions } =
     useWalletStore();
+  const { user } = useAuthStore();
   const navigate = useNavigate();
   const [greeting, setGreeting] = useState('');
   const [showContent, setShowContent] = useState(false);
@@ -78,7 +80,7 @@ export default function Dashboard() {
       {/* Greeting */}
       <div className="greeting fade-in-up" style={{ animationDelay: '0ms' }}>
         <p className="greeting-text">{greeting}</p>
-        <h1 className="app-title">CryptoWallet</h1>
+        <h1 className="app-title">{user?.firstName || 'CryptoWallet'}</h1>
       </div>
 
       {/* Balance Card */}

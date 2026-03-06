@@ -518,8 +518,10 @@ export default function Onboarding({ startStep = 'intro', onIntroComplete, onCom
   const hasDevToken = !!import.meta.env.VITE_DEV_TOKEN;
   const showDevButton = !isTelegram && hasDevToken;
 
-  // Derive user name from store or fallback
-  const userName = user?.telegramId ? `User` : 'User';
+  // Derive user name from auth store
+  const userName = user?.firstName
+    ? [user.firstName, user.lastName].filter(Boolean).join(' ')
+    : 'User';
 
   // ─── Step transition ───────────────────────────────────────────────────
 

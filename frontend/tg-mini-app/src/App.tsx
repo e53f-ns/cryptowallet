@@ -8,6 +8,7 @@ import Pay from './pages/Pay';
 import Kyc from './pages/Kyc';
 import Withdraw from './pages/Withdraw';
 import Referral from './pages/Referral';
+import Profile from './pages/Profile';
 import DesignPreview from './pages/DesignPreview';
 import Layout from './components/Layout';
 import { api } from './api/client';
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="/kyc" element={<Kyc />} />
         <Route path="/withdraw" element={<Withdraw />} />
         <Route path="/referral" element={<Referral />} />
+        <Route path="/profile" element={<Profile />} />
         <Route path="/design" element={<DesignPreview />} />
       </Routes>
     </Layout>

@@ -265,8 +265,6 @@ export default function History() {
     paddingBottom: NAV_BAR_HEIGHT,
     minHeight: '100vh',
     background: colors.background,
-    maxWidth: 430,
-    margin: '0 auto',
   };
 
   const searchWrapStyle: CSSProperties = {

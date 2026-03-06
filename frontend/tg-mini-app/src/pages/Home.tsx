@@ -241,8 +241,6 @@ export default function Home() {
     padding: `${spacing[4]}px ${spacing[4]}px ${spacing[12]}px`,
     minHeight: '100vh',
     background: colors.background,
-    maxWidth: 430,
-    margin: '0 auto',
   };
 
   const headerStyle: CSSProperties = {

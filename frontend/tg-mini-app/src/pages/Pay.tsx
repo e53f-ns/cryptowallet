@@ -362,8 +362,6 @@ export default function Pay() {
   const pageStyle: CSSProperties = {
     position: 'relative',
     width: '100%',
-    maxWidth: 430,
-    margin: '0 auto',
     height: '100vh',
     background: colors.background,
     overflowX: 'hidden',

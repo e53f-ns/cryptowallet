@@ -41,6 +41,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/deposit" element={<Deposit />} />
         <Route path="/deposit/:network" element={<Deposit />} />
         <Route path="/history" element={<History />} />
         <Route path="/pay" element={<Pay />} />

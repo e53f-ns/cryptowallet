@@ -1,9 +1,11 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { randomUUID } from 'crypto';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { ResponseInterceptor } from './common/response.interceptor';
+import { GlobalExceptionFilter } from './common/http-exception.filter';
 
 function requireNodeEnv(): string {
   const env = process.env.NODE_ENV;
@@ -64,6 +66,10 @@ async function bootstrap() {
     next();
   });
 
+  // Unified response format & error handling
+  app.useGlobalInterceptors(new ResponseInterceptor());
+  app.useGlobalFilters(new GlobalExceptionFilter());
+
   // Global prefix
   app.setGlobalPrefix('api');
 
@@ -94,8 +100,9 @@ async function bootstrap() {
 
   const port = process.env.PORT || 3000;
   await app.listen(port);
-  console.log(`🚀 CryptoWallet API running on port ${port}`);
-  console.log(`📚 Swagger: http://localhost:${port}/api/docs`);
+  const logger = new Logger('Bootstrap');
+  logger.log(`CryptoWallet API running on port ${port}`);
+  logger.log(`Swagger: http://localhost:${port}/api/docs`);
 }
 
 bootstrap();

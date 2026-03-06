@@ -21,6 +21,7 @@
  */
 
 import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
+import * as crypto from 'crypto';
 
 interface VaultConfig {
   address: string;
@@ -364,7 +365,6 @@ path "sys/audit/*" {
     // In production: use TronWeb / TON SDK to derive address from public key
     // For Vault integration, the public key is available (but NOT the private key)
 
-    const crypto = require('crypto');
     const pubKeyHash = crypto.createHash('sha256').update(publicKeyPem).digest('hex');
 
     if (network === 'TRON') {

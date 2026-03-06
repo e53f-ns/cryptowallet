@@ -2,6 +2,7 @@ import {
   Injectable,
   BadRequestException,
   ForbiddenException,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
@@ -18,6 +19,7 @@ interface SumsubConfig {
 
 @Injectable()
 export class KycService {
+  private readonly logger = new Logger(KycService.name);
   private config: SumsubConfig;
 
   constructor(
@@ -121,14 +123,14 @@ export class KycService {
     const idemKey = `kyc_webhook:${webhookId}`;
     const processed = await this.redis.setnx(idemKey, '1', 86400);
     if (!processed) {
-      console.log(`[KYC] Duplicate webhook ${webhookId}, skipping`);
+      this.logger.log(`Duplicate webhook ${webhookId}, skipping`);
       return;
     }
 
     const applicantId = body.applicantId;
     const type = body.type;
 
-    console.log(`[KYC] Webhook: ${type} for applicant ${applicantId}`);
+    this.logger.log(`Webhook: ${type} for applicant ${applicantId}`);
 
     // Find user by applicantId
     const user = await this.prisma.user.findFirst({
@@ -136,7 +138,7 @@ export class KycService {
     });
 
     if (!user) {
-      console.warn(`[KYC] No user found for applicant ${applicantId}`);
+      this.logger.warn(`No user found for applicant ${applicantId}`);
       return;
     }
 
@@ -160,7 +162,7 @@ export class KycService {
           // Invalidate limit cache
           await this.redis.del(`limits:${user.id}`);
 
-          console.log(`[KYC] ✅ User ${user.id} verified! Level: ${this.determineKycLevel(body)}`);
+          this.logger.log(`User ${user.id} verified, level: ${this.determineKycLevel(body)}`);
 
         } else if (reviewAnswer === 'RED') {
           // Rejected
@@ -175,7 +177,7 @@ export class KycService {
             },
           });
 
-          console.log(`[KYC] ❌ User ${user.id} rejected: ${rejectLabels}`);
+          this.logger.warn(`User ${user.id} rejected: ${rejectLabels}`);
 
         } else {
           // ERROR or unknown
@@ -184,7 +186,7 @@ export class KycService {
             data: { kycStatus: 'ERROR' },
           });
 
-          console.log(`[KYC] ⚠️ User ${user.id} review error: ${reviewAnswer}`);
+          this.logger.error(`User ${user.id} review error: ${reviewAnswer}`);
         }
         break;
       }
@@ -206,7 +208,7 @@ export class KycService {
       }
 
       default:
-        console.log(`[KYC] Unhandled webhook type: ${type}`);
+        this.logger.warn(`Unhandled webhook type: ${type}`);
     }
   }
 
@@ -266,7 +268,7 @@ export class KycService {
     const blocked = score >= 70;
 
     if (blocked) {
-      console.log(`[AML] 🚨 BLOCKED tx for user ${userId}: score=${score}, reasons=${reasons.join('; ')}`);
+      this.logger.warn(`AML BLOCKED tx for user ${userId}: score=${score}, reasons=${reasons.join('; ')}`);
 
       // Flag user for manual review
       await this.prisma.user.update({
@@ -310,7 +312,7 @@ export class KycService {
 
     if (!res.ok) {
       const err = await res.text();
-      console.error('[KYC] Failed to create applicant:', err);
+      this.logger.error(`Failed to create applicant: ${err}`);
       throw new BadRequestException('KYC initialization failed');
     }
 
@@ -335,7 +337,7 @@ export class KycService {
 
     if (!res.ok) {
       const err = await res.text();
-      console.error('[KYC] Failed to get access token:', err);
+      this.logger.error(`Failed to get access token: ${err}`);
       throw new BadRequestException('KYC token generation failed');
     }
 

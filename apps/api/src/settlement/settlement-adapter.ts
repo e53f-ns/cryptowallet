@@ -264,11 +264,9 @@ export function getPayoutProvider(): IPayoutProvider {
   }
 
   activeProvider = providers[name]();
-  console.log(`[Settlement] Using payout provider: ${activeProvider.name}`);
   return activeProvider;
 }
 
 export function setPayoutProvider(provider: IPayoutProvider) {
   activeProvider = provider;
-  console.log(`[Settlement] Switched to payout provider: ${provider.name}`);
 }

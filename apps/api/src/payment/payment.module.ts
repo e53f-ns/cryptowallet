@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PaymentController } from './payment.controller';
+import { RateController } from './rate.controller';
 import { PaymentService } from './payment.service';
 import { QrParserService } from './qr-parser.service';
 import { LimitService } from './limit.service';
@@ -11,7 +12,7 @@ import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [AuthModule],
-  controllers: [PaymentController],
+  controllers: [PaymentController, RateController],
   providers: [
     PaymentService,
     QrParserService,

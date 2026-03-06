@@ -18,7 +18,7 @@ export class WalletService {
       where: { userId },
     });
 
-    // TODO: fetch real-time exchange rates
+    // Fallback rates used when RateService cache is unavailable
     const rates: Record<string, number> = { TRON_USDT: 90.0, TON: 400.0 };
 
     const walletsWithBalance = await Promise.all(

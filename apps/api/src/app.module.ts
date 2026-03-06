@@ -10,6 +10,7 @@ import { ReferralModule } from './referral/referral.module';
 import { VaultModule } from './vault/vault.module';
 import { SettlementModule } from './settlement/settlement.module';
 import { AdminModule } from './admin/admin.module';
+import { NotificationModule } from './notification/notification.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { AdminModule } from './admin/admin.module';
     ReferralModule,
     SettlementModule,
     AdminModule,
+    NotificationModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

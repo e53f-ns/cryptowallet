@@ -26,12 +26,29 @@ class ApiClient {
       headers,
     });
 
+    const json = await response.json().catch(() => null);
+
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.message || `HTTP ${response.status}`);
+      // Unified error format: { success: false, data: null, error: { message, statusCode } }
+      const errMsg = json?.error?.message;
+      throw new Error(
+        Array.isArray(errMsg) ? errMsg[0] : errMsg || `HTTP ${response.status}`,
+      );
     }
 
-    return response.json();
+    // Unified success format: { success: true, data: ..., error: null }
+    if (json && typeof json === 'object' && 'success' in json) {
+      if (!json.success) {
+        const errMsg = json.error?.message;
+        throw new Error(
+          Array.isArray(errMsg) ? errMsg[0] : errMsg || 'Unknown error',
+        );
+      }
+      return json.data;
+    }
+
+    // Fallback for non-wrapped responses
+    return json;
   }
 
   async get(path: string) {

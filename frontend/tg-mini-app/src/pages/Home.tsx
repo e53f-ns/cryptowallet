@@ -2,13 +2,11 @@ import { useEffect, useState, useRef, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWalletStore } from '../stores/wallet';
 import {
-  Card,
-  GlowOrb,
-  Avatar,
-  TransactionItem,
   Text,
   Spacer,
   Skeleton,
+  Avatar,
+  TransactionItem,
   colors,
   fontSize,
   fontWeight,
@@ -17,7 +15,6 @@ import {
   radii,
   gradients,
   shadows,
-  glass,
 } from '../design-system';
 
 // ─── Animated counter ────────────────────────────────────────────────────────
@@ -46,47 +43,6 @@ function useAnimatedNumber(target: number, duration = 800) {
   return value;
 }
 
-// ─── Mock data (used when API unavailable) ───────────────────────────────────
-
-const MOCK_USER = { name: 'Алексей', avatar: '' };
-
-const MOCK_BALANCE = { usdt: 1284.50, rub: 118_974 };
-
-const MOCK_RATE = { usdtRub: 92.5, change24h: +1.2 };
-
-const MOCK_TRANSACTIONS = [
-  {
-    id: '1',
-    type: 'DEPOSIT' as const,
-    title: 'Пополнение USDT',
-    subtitle: '12 мар, 14:32',
-    amount: '500.00',
-    fiatAmount: '46 250 ₽',
-    status: 'completed' as const,
-    statusLabel: 'Готово',
-  },
-  {
-    id: '2',
-    type: 'PAYMENT_QR' as const,
-    title: 'Coffee House',
-    subtitle: '11 мар, 09:15',
-    amount: '4.80',
-    fiatAmount: '444 ₽',
-    status: 'completed' as const,
-    statusLabel: 'Готово',
-  },
-  {
-    id: '3',
-    type: 'WITHDRAWAL' as const,
-    title: 'Вывод на карту',
-    subtitle: '10 мар, 18:44',
-    amount: '200.00',
-    fiatAmount: '18 500 ₽',
-    status: 'pending' as const,
-    statusLabel: 'В обработке',
-  },
-];
-
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function mapTxType(t: string): 'deposit' | 'payment' | 'withdrawal' | 'swap' {
@@ -102,6 +58,10 @@ function mapTxStatus(s: string): 'completed' | 'pending' | 'failed' | 'processin
     PENDING: 'pending',
     FAILED: 'failed',
     PROCESSING: 'processing',
+    RATE_LOCKED: 'processing',
+    DEBIT_RESERVED: 'processing',
+    CANCELLED: 'failed',
+    EXPIRED: 'failed',
   };
   return map[s] || 'pending';
 }
@@ -111,7 +71,18 @@ const statusLabels: Record<string, string> = {
   PENDING: 'В обработке',
   FAILED: 'Ошибка',
   PROCESSING: 'Обработка',
+  RATE_LOCKED: 'Курс зафиксирован',
+  DEBIT_RESERVED: 'Зарезервировано',
+  CANCELLED: 'Отменён',
+  EXPIRED: 'Истёк',
 };
+
+function txTitle(tx: any): string {
+  if (tx.type === 'DEPOSIT') return 'Пополнение';
+  if (tx.type === 'PAYMENT_QR') return tx.recipient || 'Оплата QR';
+  if (tx.type === 'WITHDRAWAL') return 'Вывод';
+  return tx.type;
+}
 
 // ─── Stagger animation wrapper ───────────────────────────────────────────────
 
@@ -155,8 +126,6 @@ function EyeIcon({ open }: { open: boolean }) {
   );
 }
 
-// ─── Action button icons (SVG) ───────────────────────────────────────────────
-
 function DepositIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -195,35 +164,93 @@ function HistoryIcon() {
   );
 }
 
+function RetryIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="23 4 23 10 17 10" />
+      <path d="M20.49 15a9 9 0 11-2.12-9.36L23 10" />
+    </svg>
+  );
+}
+
+// ─── Error banner ────────────────────────────────────────────────────────────
+
+function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div style={{
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: `${spacing[3]}px ${spacing[4]}px`,
+      background: 'rgba(239,68,68,0.1)',
+      border: '1px solid rgba(239,68,68,0.3)',
+      borderRadius: radii.lg,
+      marginBottom: spacing[4],
+    }}>
+      <Text size="xs" color={colors.error} style={{ flex: 1 }}>
+        {message}
+      </Text>
+      <button
+        onClick={onRetry}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 4,
+          background: 'none',
+          border: 'none',
+          color: colors.error,
+          cursor: 'pointer',
+          padding: `${spacing[1]}px ${spacing[2]}px`,
+          fontSize: fontSize.xs,
+          fontWeight: fontWeight.semibold,
+          fontFamily,
+        }}
+      >
+        <RetryIcon /> Повторить
+      </button>
+    </div>
+  );
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 // HOME PAGE
 // ═════════════════════════════════════════════════════════════════════════════
 
 export default function Home() {
-  const { wallets, totalFiat, transactions, loading, fetchBalance, fetchTransactions } =
-    useWalletStore();
+  const {
+    wallets, totalFiat, transactions, rate,
+    balanceLoading, txLoading, rateLoading,
+    balanceError, txError, rateError,
+    fetchBalance, fetchTransactions, fetchRate,
+  } = useWalletStore();
   const navigate = useNavigate();
   const [balanceHidden, setBalanceHidden] = useState(false);
   const [greeting, setGreeting] = useState('');
 
   // Computed balance values
   const usdtWallet = wallets.find((w) => w.network === 'TRON_USDT');
-  const usdtBalance = usdtWallet ? Number(usdtWallet.balance) : MOCK_BALANCE.usdt;
-  const rubEquivalent = totalFiat && Number(totalFiat) > 0 ? Number(totalFiat) : MOCK_BALANCE.rub;
+  const usdtBalance = usdtWallet ? Number(usdtWallet.balance) : 0;
+  const rubEquivalent = totalFiat ? Number(totalFiat) : 0;
   const animatedUsdt = useAnimatedNumber(usdtBalance);
   const animatedRub = useAnimatedNumber(rubEquivalent);
 
-  // Transactions: real or mock
-  const displayTx = transactions.length > 0
-    ? transactions.slice(0, 3)
-    : MOCK_TRANSACTIONS;
+  // Rate
+  const rateValue = rate?.rawRate ?? 0;
+  const hasRate = rate !== null;
 
+  // Transactions (limit 3)
+  const displayTx = transactions.slice(0, 3);
+
+  // Initial fetch + 30s auto-refresh
   useEffect(() => {
     fetchBalance();
-    fetchTransactions(5);
+    fetchTransactions(3);
+    fetchRate();
+
     const interval = setInterval(() => {
       fetchBalance();
-      fetchTransactions(5);
+      fetchTransactions(3);
+      fetchRate();
     }, 30_000);
 
     const h = new Date().getHours();
@@ -234,6 +261,13 @@ export default function Home() {
 
     return () => clearInterval(interval);
   }, []);
+
+  // Retry all
+  const retryAll = () => {
+    fetchBalance();
+    fetchTransactions(3);
+    fetchRate();
+  };
 
   // ─── Styles ──────────────────────────────────────────────────────────────
 
@@ -275,23 +309,6 @@ export default function Home() {
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing[2],
-  };
-
-  const usdtStyle: CSSProperties = {
-    fontSize: fontSize['2xl'],
-    fontWeight: fontWeight.extrabold,
-    fontFamily,
-    color: colors.text,
-    letterSpacing: '-0.5px',
-    lineHeight: 1.2,
-  };
-
-  const rubStyle: CSSProperties = {
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.medium,
-    color: colors.textSecondary,
-    marginTop: spacing[1],
-    fontVariantNumeric: 'tabular-nums',
   };
 
   const eyeBtnStyle: CSSProperties = {
@@ -366,25 +383,27 @@ export default function Home() {
     { icon: <HistoryIcon />, label: 'История', path: '/history', cta: false },
   ];
 
+  const hasError = balanceError || txError || rateError;
+  const isFirstLoad = balanceLoading && wallets.length === 0;
+
   return (
     <div style={pageStyle}>
       {/* ── Header: avatar + greeting + bell ── */}
       <FadeUp delay={0}>
         <div style={headerStyle}>
           <div style={greetingBlockStyle}>
-            <Avatar name={MOCK_USER.name} size={42} />
+            <Avatar name="User" size={42} />
             <div>
               <Text size="xs" color={colors.textSecondary} weight="medium">
                 {greeting}
               </Text>
               <Text size="lg" weight="bold" style={{ display: 'block', marginTop: 2 }}>
-                Привет, {MOCK_USER.name}
+                CryptoWallet
               </Text>
             </div>
           </div>
           <button style={bellBtnStyle} onClick={() => navigate('/notifications')}>
             <BellIcon />
-            {/* notification dot */}
             <span style={{
               position: 'absolute',
               top: 8,
@@ -399,6 +418,14 @@ export default function Home() {
         </div>
       </FadeUp>
 
+      {/* ── Error banner ── */}
+      {hasError && (
+        <ErrorBanner
+          message={balanceError || txError || rateError || 'Ошибка загрузки'}
+          onRetry={retryAll}
+        />
+      )}
+
       {/* ── Balance Card ── */}
       <FadeUp delay={80}>
         <div style={{
@@ -409,7 +436,7 @@ export default function Home() {
           borderRadius: radii.xl,
           padding: spacing[6],
         }}>
-          {/* GlowOrb — right top corner */}
+          {/* GlowOrb */}
           <div style={{
             position: 'absolute',
             top: -40,
@@ -432,7 +459,12 @@ export default function Home() {
             </button>
           </div>
 
-          {balanceHidden ? (
+          {isFirstLoad ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: spacing[2] }}>
+              <Skeleton width="55%" height={32} />
+              <Skeleton width="40%" height={16} />
+            </div>
+          ) : balanceHidden ? (
             <div style={{ fontSize: fontSize['2xl'], fontWeight: fontWeight.bold, fontFamily, color: colors.white, letterSpacing: '4px' }}>
               ••••••
             </div>
@@ -473,22 +505,21 @@ export default function Home() {
             background: `linear-gradient(90deg, transparent, ${colors.border}, transparent)`,
             margin: `${spacing[4]}px 0 ${spacing[3]}px`,
           }} />
-          <div style={{
-            fontSize: fontSize.sm,
-            fontFamily,
-            fontWeight: fontWeight.medium,
-            color: colors.textSecondary,
-            fontVariantNumeric: 'tabular-nums',
-          }}>
-            {balanceHidden
-              ? '•••••• ₽  |  курс •••• ₽'
-              : `≈ ${Math.round(animatedRub).toLocaleString('ru-RU')} ₽  |  курс ${MOCK_RATE.usdtRub} ₽`
-            }
-          </div>
 
-          {loading && (
-            <div style={{ marginTop: spacing[3] }}>
-              <Skeleton width="60%" height={14} />
+          {isFirstLoad ? (
+            <Skeleton width="65%" height={14} />
+          ) : (
+            <div style={{
+              fontSize: fontSize.sm,
+              fontFamily,
+              fontWeight: fontWeight.medium,
+              color: colors.textSecondary,
+              fontVariantNumeric: 'tabular-nums',
+            }}>
+              {balanceHidden
+                ? '•••••• ₽  |  курс •••• ₽'
+                : `≈ ${Math.round(animatedRub).toLocaleString('ru-RU')} ₽${hasRate ? `  |  курс ${rateValue.toFixed(2)} ₽` : ''}`
+              }
             </div>
           )}
         </div>
@@ -530,20 +561,65 @@ export default function Home() {
         </div>
       </FadeUp>
 
-      {loading && transactions.length === 0 ? (
+      {txLoading && transactions.length === 0 ? (
+        /* Skeleton loading state */
         <div style={{ display: 'flex', flexDirection: 'column', gap: spacing[2] }}>
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} height={68} radius={radii.lg} style={{ animationDelay: `${300 + i * 80}ms` }} />
           ))}
         </div>
+      ) : txError && transactions.length === 0 ? (
+        /* Error state */
+        <FadeUp delay={340}>
+          <div style={{
+            textAlign: 'center',
+            padding: `${spacing[6]}px 0`,
+            color: colors.textMuted,
+          }}>
+            <div style={{ marginBottom: spacing[3] }}>
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke={colors.error} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+            </div>
+            <Text size="sm" color={colors.textSecondary}>Не удалось загрузить операции</Text>
+            <button
+              onClick={() => fetchTransactions(3)}
+              style={{
+                marginTop: spacing[3],
+                background: colors.surface2,
+                border: `1px solid ${colors.border}`,
+                borderRadius: radii.md,
+                padding: `${spacing[2]}px ${spacing[4]}px`,
+                color: colors.primaryLight,
+                fontSize: fontSize.sm,
+                fontWeight: fontWeight.semibold,
+                fontFamily,
+                cursor: 'pointer',
+              }}
+            >
+              Повторить
+            </button>
+          </div>
+        </FadeUp>
       ) : displayTx.length === 0 ? (
+        /* Empty state */
         <FadeUp delay={340}>
           <div style={{
             textAlign: 'center',
             padding: `${spacing[8]}px 0`,
             color: colors.textMuted,
           }}>
-            <div style={{ fontSize: 40, marginBottom: spacing[3] }}>📋</div>
+            <div style={{ marginBottom: spacing[3] }}>
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke={colors.textMuted} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="16" y1="13" x2="8" y2="13" />
+                <line x1="16" y1="17" x2="8" y2="17" />
+                <polyline points="10 9 9 9 8 9" />
+              </svg>
+            </div>
             <Text size="sm" color={colors.textSecondary}>Нет операций</Text>
             <div style={{ marginTop: spacing[1] }}>
               <Text size="xs" color={colors.textMuted}>Пополните кошелёк и начните оплачивать</Text>
@@ -551,52 +627,23 @@ export default function Home() {
           </div>
         </FadeUp>
       ) : (
+        /* Transaction list */
         <div style={{ display: 'flex', flexDirection: 'column', gap: spacing[2] }}>
-          {displayTx.map((tx, i) => {
-            // Real API transaction
-            if ('createdAt' in tx && !('title' in tx)) {
-              const realTx = tx as any;
-              return (
-                <FadeUp key={realTx.id} delay={340 + i * 80}>
-                  <TransactionItem
-                    type={mapTxType(realTx.type)}
-                    title={
-                      realTx.type === 'DEPOSIT'
-                        ? 'Пополнение'
-                        : realTx.type === 'PAYMENT_QR'
-                          ? (realTx.recipient || 'Оплата QR')
-                          : realTx.type === 'WITHDRAWAL'
-                            ? 'Вывод'
-                            : realTx.type
-                    }
-                    subtitle={new Date(realTx.createdAt).toLocaleString('ru-RU', {
-                      day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-                    })}
-                    amount={Number(realTx.amount).toFixed(2)}
-                    fiatAmount={realTx.fiatAmount ? `${Number(realTx.fiatAmount).toLocaleString('ru-RU')} ₽` : undefined}
-                    status={mapTxStatus(realTx.status)}
-                    statusLabel={statusLabels[realTx.status] || realTx.status}
-                  />
-                </FadeUp>
-              );
-            }
-
-            // Mock transaction
-            const mockTx = tx as typeof MOCK_TRANSACTIONS[number];
-            return (
-              <FadeUp key={mockTx.id} delay={340 + i * 80}>
-                <TransactionItem
-                  type={mapTxType(mockTx.type)}
-                  title={mockTx.title}
-                  subtitle={mockTx.subtitle}
-                  amount={mockTx.amount}
-                  fiatAmount={mockTx.fiatAmount}
-                  status={mockTx.status}
-                  statusLabel={mockTx.statusLabel}
-                />
-              </FadeUp>
-            );
-          })}
+          {displayTx.map((tx, i) => (
+            <FadeUp key={tx.id} delay={340 + i * 80}>
+              <TransactionItem
+                type={mapTxType(tx.type)}
+                title={txTitle(tx)}
+                subtitle={new Date(tx.createdAt).toLocaleString('ru-RU', {
+                  day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+                })}
+                amount={Number(tx.amount).toFixed(2)}
+                fiatAmount={tx.fiatAmount ? `${Number(tx.fiatAmount).toLocaleString('ru-RU')} ₽` : undefined}
+                status={mapTxStatus(tx.status)}
+                statusLabel={statusLabels[tx.status] || tx.status}
+              />
+            </FadeUp>
+          ))}
         </div>
       )}
 
@@ -624,35 +671,46 @@ export default function Home() {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: 18,
             }}>
-              💱
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={colors.primaryLight} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="1" x2="12" y2="23" />
+                <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
+              </svg>
             </div>
             <div>
               <Text size="sm" weight="semibold">USDT / RUB</Text>
               <Text size="xs" color={colors.textSecondary} style={{ display: 'block', marginTop: 2 }}>
-                Курс обновлён
+                {rate?.sources?.length
+                  ? `${rate.sources.length} ${rate.sources.length === 1 ? 'биржа' : rate.sources.length < 5 ? 'биржи' : 'бирж'}`
+                  : 'Курс обновляется'}
               </Text>
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <Text size="md" weight="bold" style={{ fontVariantNumeric: 'tabular-nums' }}>
-              {MOCK_RATE.usdtRub.toFixed(2)} ₽
-            </Text>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              gap: 3,
-              marginTop: 2,
-            }}>
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                <path d="M6 2v8M3 5l3-3 3 3" stroke={colors.success} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <Text size="xs" weight="semibold" color={colors.success}>
-                +{MOCK_RATE.change24h}%
-              </Text>
-            </div>
+            {rateLoading && !hasRate ? (
+              <Skeleton width={70} height={20} />
+            ) : hasRate ? (
+              <>
+                <Text size="md" weight="bold" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {rateValue.toFixed(2)} ₽
+                </Text>
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  gap: 3,
+                  marginTop: 2,
+                }}>
+                  <Text size="xs" weight="semibold" color={colors.textMuted}>
+                    спред {rate!.spread}%
+                  </Text>
+                </div>
+              </>
+            ) : rateError ? (
+              <Text size="xs" color={colors.error}>Ошибка</Text>
+            ) : (
+              <Skeleton width={70} height={20} />
+            )}
           </div>
         </div>
       </FadeUp>

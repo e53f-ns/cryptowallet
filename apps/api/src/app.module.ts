@@ -13,6 +13,7 @@ import { SettlementModule } from './settlement/settlement.module';
 import { AdminModule } from './admin/admin.module';
 import { NotificationModule } from './notification/notification.module';
 import { UserModule } from './user/user.module';
+import { NewsModule } from './news/news.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { UserModule } from './user/user.module';
     AdminModule,
     NotificationModule,
     UserModule,
+    NewsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

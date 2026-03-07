@@ -9,6 +9,7 @@ import { JwtStrategy } from './jwt.strategy';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 import { WalletModule } from '../wallet/wallet.module';
+import { ReferralModule } from '../referral/referral.module';
 
 if (!process.env.JWT_SECRET) {
   console.error('FATAL: JWT_SECRET environment variable is not set. Refusing to start with an insecure default.');
@@ -23,6 +24,7 @@ if (!process.env.JWT_SECRET) {
       signOptions: { expiresIn: process.env.JWT_EXPIRES_IN || '15m' },
     }),
     WalletModule,
+    ReferralModule,
   ],
   controllers: [AuthController],
   providers: [

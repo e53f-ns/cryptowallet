@@ -211,10 +211,37 @@ export default function Profile() {
   const [pinEnabled, setPinEnabled] = useState(true);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [refCopied, setRefCopied] = useState(false);
+  const [referralInfo, setReferralInfo] = useState<{
+    stats: { total: number; totalBonus: string };
+    shareLink: string;
+    shareText: string;
+  } | null>(null);
 
   useEffect(() => {
     loadProfile();
+    loadReferralInfo();
   }, []);
+
+  async function loadReferralInfo() {
+    try {
+      const data = await api.get('/referral');
+      setReferralInfo(data);
+    } catch {}
+  }
+
+  function handleInviteFriend() {
+    const link = referralInfo?.shareLink || '';
+    const text = referralInfo?.shareText || `Присоединяйся к CryptoWallet: ${link}`;
+    try {
+      (window as any).Telegram?.WebApp?.openTelegramLink?.(
+        `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`
+      );
+    } catch {
+      navigator.share?.({ text, url: link }).catch(() => {
+        navigator.clipboard.writeText(link);
+      });
+    }
+  }
 
   async function loadProfile() {
     setProfileLoading(true);
@@ -316,7 +343,7 @@ export default function Profile() {
             </>
           ) : (
             <>
-              <Avatar name={userName} size={72} />
+              <Avatar src={tgUser?.photo_url} name={userName} size={72} />
               <Spacer size={3} />
               <Text size="lg" weight="bold" style={{ display: 'block' }}>{userName}</Text>
               <Spacer size={1} />
@@ -420,8 +447,21 @@ export default function Profile() {
 
           <InfoRow
             left={<Text size="sm" color={colors.textSecondary}>Рефералов</Text>}
-            right={<Text size="sm" weight="semibold">{referralsCount}</Text>}
+            right={<Text size="sm" weight="semibold">{referralInfo?.stats?.total ?? referralsCount}</Text>}
           />
+          <InfoRow
+            left={<Text size="sm" color={colors.textSecondary}>Заработано</Text>}
+            right={<Text size="sm" weight="semibold" color={colors.success}>{referralInfo?.stats?.totalBonus ?? '0.00'} USDT</Text>}
+          />
+          <Spacer size={3} />
+          <Button
+            fullWidth
+            size="md"
+            onClick={handleInviteFriend}
+            icon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>}
+          >
+            Пригласить друга
+          </Button>
         </Card>
       </FadeUp>
 

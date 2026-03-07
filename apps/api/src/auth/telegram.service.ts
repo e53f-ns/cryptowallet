@@ -23,7 +23,7 @@ export class TelegramService {
    * https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
    */
   validateInitDataDetailed(initData: string):
-    | { ok: true; user: TelegramUser }
+    | { ok: true; user: TelegramUser; startParam?: string }
     | { ok: false; reason: 'MISSING_HASH' | 'HASH_MISMATCH' | 'AUTH_DATE_EXPIRED' | 'MISSING_USER' | 'PARSE_ERROR' } {
     try {
       const params = new URLSearchParams(initData);
@@ -59,7 +59,8 @@ export class TelegramService {
       const userStr = params.get('user');
       if (!userStr) return { ok: false, reason: 'MISSING_USER' };
 
-      return { ok: true, user: JSON.parse(userStr) };
+      const startParam = params.get('start_param') || undefined;
+      return { ok: true, user: JSON.parse(userStr), startParam };
     } catch {
       return { ok: false, reason: 'PARSE_ERROR' };
     }

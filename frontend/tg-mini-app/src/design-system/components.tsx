@@ -762,7 +762,21 @@ interface SpinnerProps {
   style?: CSSProperties;
 }
 
+const spinKeyframesInjected = { current: false };
+function ensureSpinKeyframes() {
+  if (spinKeyframesInjected.current) return;
+  if (typeof document === 'undefined') return;
+  const id = 'ds-spin-keyframes';
+  if (document.getElementById(id)) { spinKeyframesInjected.current = true; return; }
+  const tag = document.createElement('style');
+  tag.id = id;
+  tag.textContent = '@keyframes ds-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}';
+  document.head.appendChild(tag);
+  spinKeyframesInjected.current = true;
+}
+
 export function Spinner({ size = 24, color = colors.primaryLight, style }: SpinnerProps) {
+  ensureSpinKeyframes();
   const strokeWidth = Math.max(2, size / 10);
   const r = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * r;

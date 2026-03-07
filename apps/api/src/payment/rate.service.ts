@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { RedisService } from '../common/redis.service';
 
-const RATE_CACHE_TTL = 5; // seconds
+const RATE_CACHE_TTL = 60; // seconds — cache for 1 minute
 const SPREAD_PERCENT = 1.5;
 
 interface RateResult {

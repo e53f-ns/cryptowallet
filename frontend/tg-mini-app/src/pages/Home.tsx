@@ -229,6 +229,11 @@ export default function Home() {
   const [balanceHidden, setBalanceHidden] = useState(false);
   const [greeting, setGreeting] = useState('');
 
+  // Resolve display name: store → Telegram initDataUnsafe → fallback
+  const tgUser = (window as any).Telegram?.WebApp?.initDataUnsafe?.user;
+  const displayName = user?.firstName || tgUser?.first_name || null;
+  console.log('[HOME] user from store:', JSON.stringify(user), '| tgUser:', JSON.stringify(tgUser), '| displayName:', displayName);
+
   // Computed balance values
   const usdtWallet = wallets.find((w) => w.network === 'TRON_USDT');
   const usdtBalance = usdtWallet ? Number(usdtWallet.balance) : 0;
@@ -394,13 +399,13 @@ export default function Home() {
       <FadeUp delay={0}>
         <div style={headerStyle}>
           <div style={greetingBlockStyle}>
-            <Avatar name={user?.firstName || 'User'} size={42} />
+            <Avatar name={displayName || 'User'} size={42} />
             <div>
               <Text size="xs" color={colors.textSecondary} weight="medium">
                 {greeting}
               </Text>
               <Text size="lg" weight="bold" style={{ display: 'block', marginTop: 2 }}>
-                {user?.firstName || 'CryptoWallet'}
+                {displayName || 'CryptoWallet'}
               </Text>
             </div>
           </div>

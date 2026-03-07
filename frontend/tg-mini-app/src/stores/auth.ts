@@ -84,6 +84,7 @@ export const useAuthStore = create<AuthStore>((set, get) => {
       const refreshUserProfile = async (fallback: AuthUser | null): Promise<AuthUser | null> => {
         try {
           const p = await api.get('/user/profile');
+          console.log('[AUTH] refreshUserProfile raw:', JSON.stringify(p));
           const fresh: AuthUser = {
             id: p.id || fallback?.id || '',
             telegramId: p.telegramId || fallback?.telegramId || '',
@@ -94,9 +95,11 @@ export const useAuthStore = create<AuthStore>((set, get) => {
             kycStatus: p.kycStatus || fallback?.kycStatus,
             referralCode: p.referralCode || fallback?.referralCode,
           };
+          console.log('[AUTH] refreshUserProfile fresh user:', JSON.stringify(fresh));
           localStorage.setItem(LS_USER, JSON.stringify(fresh));
           return fresh;
-        } catch {
+        } catch (e) {
+          console.warn('[AUTH] refreshUserProfile FAILED:', e);
           return fallback;
         }
       };
@@ -131,16 +134,20 @@ export const useAuthStore = create<AuthStore>((set, get) => {
       set({ loading: true, error: null });
       try {
         const result = await api.authTelegram();
+        // Fallback: if backend didn't return name, read from Telegram initDataUnsafe
+        const tgUser = (window as any).Telegram?.WebApp?.initDataUnsafe?.user;
+        console.log('[AUTH] authTelegram result.user:', JSON.stringify(result.user), '| tgUser:', JSON.stringify(tgUser));
         const user: AuthUser = {
           id: result.user.id,
           telegramId: result.user.telegramId,
-          firstName: result.user.firstName,
-          lastName: result.user.lastName,
-          username: result.user.username,
+          firstName: result.user.firstName || tgUser?.first_name || undefined,
+          lastName: result.user.lastName || tgUser?.last_name || undefined,
+          username: result.user.username || tgUser?.username || undefined,
           hasPin: result.user.hasPin,
           kycStatus: result.user.kycStatus,
           referralCode: result.user.referralCode,
         };
+        console.log('[AUTH] loginTelegram user:', JSON.stringify(user));
 
         if (result.refreshToken) {
           localStorage.setItem(LS_REFRESH_TOKEN, result.refreshToken);

@@ -230,17 +230,25 @@ export default function Profile() {
     }
   }
 
-  // Derived data — prefer API profile, fallback to auth store
+  // Derived data — prefer API profile → auth store → Telegram initDataUnsafe
+  const tgUser = (window as any).Telegram?.WebApp?.initDataUnsafe?.user;
   const userName = profile
-    ? [profile.firstName, profile.lastName].filter(Boolean).join(' ') || 'User'
+    ? [profile.firstName, profile.lastName].filter(Boolean).join(' ')
+      || [tgUser?.first_name, tgUser?.last_name].filter(Boolean).join(' ')
+      || 'User'
     : authUser
-      ? [authUser.firstName, authUser.lastName].filter(Boolean).join(' ') || 'User'
-      : 'User';
+      ? [authUser.firstName, authUser.lastName].filter(Boolean).join(' ')
+        || [tgUser?.first_name, tgUser?.last_name].filter(Boolean).join(' ')
+        || 'User'
+      : [tgUser?.first_name, tgUser?.last_name].filter(Boolean).join(' ')
+        || 'User';
   const tgUsername = profile?.username
     ? `@${profile.username}`
     : authUser?.username
       ? `@${authUser.username}`
-      : '';
+      : tgUser?.username
+        ? `@${tgUser.username}`
+        : '';
   const kycVerified = (profile?.kycStatus || authUser?.kycStatus) === 'VERIFIED'
     || (profile?.kycStatus || authUser?.kycStatus) === 'FULL';
   const kycStatus = profile?.kycStatus || authUser?.kycStatus || 'NONE';

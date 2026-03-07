@@ -21,7 +21,11 @@ import { PrismaClient } from '@prisma/client';
 import Redis from 'ioredis';
 
 const prisma = new PrismaClient();
-const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localhost:6379');
+if (!process.env.REDIS_URL) {
+  console.error('FATAL: REDIS_URL environment variable is not set.');
+  process.exit(1);
+}
+const redis = new Redis(process.env.REDIS_URL);
 
 // ============ CONSTANTS ============
 

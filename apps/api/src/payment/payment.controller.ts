@@ -10,10 +10,13 @@ import {
   HttpCode,
   HttpStatus,
   Sse,
+  BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PaymentService } from './payment.service';
+import { QrParserService } from './qr-parser.service';
+import { ScanQrDto, PaymentPreviewDto, PaymentConfirmDto } from './payment.dto';
 import { Observable, interval, map, takeWhile, switchMap, from } from 'rxjs';
 
 @ApiTags('Payment')
@@ -21,19 +24,33 @@ import { Observable, interval, map, takeWhile, switchMap, from } from 'rxjs';
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class PaymentController {
-  constructor(private readonly paymentService: PaymentService) {}
+  constructor(
+    private readonly paymentService: PaymentService,
+    private readonly qrParser: QrParserService,
+  ) {}
+
+  @Post('scan')
+  @ApiOperation({ summary: 'Parse QR code and return structured data' })
+  @HttpCode(HttpStatus.OK)
+  async scan(@Body() dto: ScanQrDto) {
+    const parsed = this.qrParser.parse(dto.qrData);
+    if (!parsed.isValid) {
+      throw new BadRequestException('Невалидный QR-код');
+    }
+    return parsed;
+  }
 
   @Post('preview')
   @ApiOperation({ summary: 'Parse QR, calculate amounts, lock rate (30s)' })
   @HttpCode(HttpStatus.OK)
   async preview(
     @Request() req: any,
-    @Body() body: { qrData: string; payNetwork: string },
+    @Body() dto: PaymentPreviewDto,
   ) {
     return this.paymentService.createPreview(
       req.user.id,
-      body.qrData,
-      body.payNetwork,
+      dto.qrData,
+      dto.payNetwork,
       req.traceId,
     );
   }
@@ -45,15 +62,15 @@ export class PaymentController {
   async confirm(
     @Request() req: any,
     @Headers('idempotency-key') idempotencyKey: string,
-    @Body() body: { paymentId: string; pin: string },
+    @Body() dto: PaymentConfirmDto,
   ) {
     if (!idempotencyKey) {
-      throw new Error('Idempotency-Key header is required');
+      throw new BadRequestException('Idempotency-Key header is required');
     }
     return this.paymentService.confirmPayment(
       req.user.id,
-      body.paymentId,
-      body.pin,
+      dto.paymentId,
+      dto.pin,
       idempotencyKey,
       req.traceId,
     );

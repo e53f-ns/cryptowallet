@@ -6,9 +6,11 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   private client: Redis;
 
   async onModuleInit() {
-    this.client = new Redis(
-      process.env.REDIS_URL || 'redis://:cw_redis_2026@localhost:6379',
-    );
+    if (!process.env.REDIS_URL) {
+      console.error('FATAL: REDIS_URL environment variable is not set. Refusing to start with hardcoded credentials.');
+      process.exit(1);
+    }
+    this.client = new Redis(process.env.REDIS_URL);
   }
 
   async onModuleDestroy() {
@@ -50,6 +52,14 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   async lpush(key: string, value: string): Promise<void> {
     await this.client.lpush(key, value);
+  }
+
+  async lrange(key: string, start: number, stop: number): Promise<string[]> {
+    return this.client.lrange(key, start, stop);
+  }
+
+  async ltrim(key: string, start: number, stop: number): Promise<void> {
+    await this.client.ltrim(key, start, stop);
   }
 
   async incrbyfloat(key: string, value: number): Promise<number> {

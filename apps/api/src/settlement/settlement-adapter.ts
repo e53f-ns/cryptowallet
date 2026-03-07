@@ -259,16 +259,14 @@ export function getPayoutProvider(): IPayoutProvider {
   if (activeProvider) return activeProvider;
   const name = (process.env.PAYOUT_PROVIDER || 'stub') as ProviderName;
 
-  if ((process.env.NODE_ENV || 'development') === 'production' && name === 'stub') {
+  if (process.env.NODE_ENV === 'production' && name === 'stub') {
     throw new Error('PAYOUT_PROVIDER=stub is forbidden in production');
   }
 
   activeProvider = providers[name]();
-  console.log(`[Settlement] Using payout provider: ${activeProvider.name}`);
   return activeProvider;
 }
 
 export function setPayoutProvider(provider: IPayoutProvider) {
   activeProvider = provider;
-  console.log(`[Settlement] Switched to payout provider: ${provider.name}`);
 }

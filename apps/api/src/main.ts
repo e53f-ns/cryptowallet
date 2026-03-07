@@ -1,11 +1,23 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { randomUUID } from 'crypto';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { ResponseInterceptor } from './common/response.interceptor';
+import { GlobalExceptionFilter } from './common/http-exception.filter';
+
+function requireNodeEnv(): string {
+  const env = process.env.NODE_ENV;
+  if (!env) {
+    console.error('FATAL: NODE_ENV is not set. Set it to "production", "staging", or "development" explicitly.');
+    process.exit(1);
+  }
+  return env;
+}
 
 function runPreflightOrThrow() {
-  const env = process.env.NODE_ENV || 'development';
+  const env = requireNodeEnv();
   if (env !== 'production') return;
 
   const errors: string[] = [];
@@ -29,6 +41,10 @@ function runPreflightOrThrow() {
     errors.push('SUMSUB_WEBHOOK_SECRET is required in production');
   }
 
+  if (!process.env.TELEGRAM_BOT_TOKEN) {
+    errors.push('TELEGRAM_BOT_TOKEN is required in production');
+  }
+
   if (errors.length) {
     throw new Error(`Preflight failed:\n- ${errors.join('\n- ')}`);
   }
@@ -36,7 +52,10 @@ function runPreflightOrThrow() {
 
 async function bootstrap() {
   runPreflightOrThrow();
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
+
+  // Security headers
+  app.use(helmet());
 
   // TraceId middleware (ingress)
   app.use((req: any, res: any, next: any) => {
@@ -46,6 +65,10 @@ async function bootstrap() {
     res.setHeader('x-trace-id', traceId);
     next();
   });
+
+  // Unified response format & error handling
+  app.useGlobalInterceptors(new ResponseInterceptor());
+  app.useGlobalFilters(new GlobalExceptionFilter());
 
   // Global prefix
   app.setGlobalPrefix('api');
@@ -77,8 +100,9 @@ async function bootstrap() {
 
   const port = process.env.PORT || 3000;
   await app.listen(port);
-  console.log(`🚀 CryptoWallet API running on port ${port}`);
-  console.log(`📚 Swagger: http://localhost:${port}/api/docs`);
+  const logger = new Logger('Bootstrap');
+  logger.log(`CryptoWallet API running on port ${port}`);
+  logger.log(`Swagger: http://localhost:${port}/api/docs`);
 }
 
 bootstrap();

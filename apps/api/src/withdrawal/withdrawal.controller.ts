@@ -2,6 +2,7 @@ import { Controller, Post, Get, Body, Param, Headers, UseGuards, Request, HttpCo
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { WithdrawalService } from './withdrawal.service';
+import { WithdrawalPreviewDto, WithdrawalConfirmDto } from './withdrawal.dto';
 
 @ApiTags('Withdrawal')
 @Controller('withdrawal')
@@ -21,12 +22,12 @@ export class WithdrawalController {
   @HttpCode(HttpStatus.OK)
   async preview(
     @Request() req: any,
-    @Body() body: { amount: number; network: string; method: { type: string; details: string; bankName?: string } },
+    @Body() dto: WithdrawalPreviewDto,
   ) {
     return this.withdrawalService.preview(req.user.id, {
-      amount: body.amount,
-      network: body.network,
-      method: body.method as any,
+      amount: dto.amount,
+      network: dto.network,
+      method: dto.method as any,
     });
   }
 
@@ -37,9 +38,9 @@ export class WithdrawalController {
   async confirm(
     @Request() req: any,
     @Headers('idempotency-key') idempotencyKey: string,
-    @Body() body: { withdrawalId: string; pin: string },
+    @Body() dto: WithdrawalConfirmDto,
   ) {
-    return this.withdrawalService.confirm(req.user.id, body.withdrawalId, body.pin, idempotencyKey, req.traceId);
+    return this.withdrawalService.confirm(req.user.id, dto.withdrawalId, dto.pin, idempotencyKey, req.traceId);
   }
 
   @Get(':withdrawalId/status')

@@ -21,11 +21,16 @@
     "e2e:final": "npx tsx tests/tg-initdata-smoke.test.ts && npx tsx tests/e2e-testnet.test.ts",
     "db:migrate": "cd libs/prisma && npx prisma migrate dev",
     "db:generate": "cd libs/prisma && npx prisma generate",
-    "db:studio": "cd libs/prisma && npx prisma studio"
+    "db:studio": "cd libs/prisma && npx prisma studio",
+    "db:backup": "./scripts/pg_backup.sh"
   },
   "devDependencies": {
     "prisma": "^5.22.0",
     "turbo": "^2.0.0",
     "typescript": "^5.4.0"
+  },
+  "dependencies": {
+    "@nestjs/throttler": "^6.5.0",
+    "helmet": "^8.1.0"
   }
 }

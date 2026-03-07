@@ -20,7 +20,8 @@ import { PrismaClient } from '@prisma/client';
 import Redis from 'ioredis';
 
 const prisma = new PrismaClient();
-const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localhost:6379');
+if (!process.env.REDIS_URL) throw new Error('REDIS_URL environment variable is required');
+const redis = new Redis(process.env.REDIS_URL);
 
 const results: { name: string; passed: boolean; error?: string; ms: number }[] = [];
 

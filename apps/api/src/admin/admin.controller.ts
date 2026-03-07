@@ -15,11 +15,9 @@ import { Controller, Get, Post, Param, Body, Query, Logger, UseGuards, Request }
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { AdminRoleGuard } from '../common/guards/admin-role.guard';
-import { PrismaClient } from '@prisma/client';
-import Redis from 'ioredis';
-
-const prisma = new PrismaClient();
-const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localhost:6379');
+import { PrismaService } from '../common/prisma.service';
+import { RedisService } from '../common/redis.service';
+import { AuditService } from '../common/audit.service';
 
 @ApiTags('Admin')
 @ApiBearerAuth()
@@ -27,6 +25,12 @@ const redis = new Redis(process.env.REDIS_URL || 'redis://:cw_redis_2026@localho
 @Controller('admin')
 export class AdminController {
   private readonly logger = new Logger(AdminController.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+    private readonly audit: AuditService,
+  ) {}
 
   // ============ RECONCILIATION REPORT ============
 
@@ -36,19 +40,19 @@ export class AdminController {
     const driftThreshold = Number(process.env.RECONCILE_DRIFT_THRESHOLD || '0.01');
 
     const [allDeposits, allPayments, ledgerCredits, paymentLedgerRefs, poolEntries] = await Promise.all([
-      prisma.transaction.findMany({
+      this.prisma.transaction.findMany({
         where: { type: 'DEPOSIT' },
         select: { id: true, txHash: true, metadata: true },
       }),
-      prisma.transaction.findMany({
+      this.prisma.transaction.findMany({
         where: { type: 'PAYMENT_QR' },
         select: { id: true, status: true, fiatAmount: true, metadata: true },
       }),
-      prisma.ledgerEntry.findMany({
+      this.prisma.ledgerEntry.findMany({
         where: { type: 'CREDIT', txHash: { not: null } },
         select: { id: true, txHash: true, reference: true, metadata: true },
       }),
-      prisma.ledgerEntry.findMany({
+      this.prisma.ledgerEntry.findMany({
         where: {
           OR: [
             { reference: { startsWith: 'hold:' } },
@@ -58,7 +62,7 @@ export class AdminController {
         },
         select: { reference: true },
       }),
-      prisma.ledgerEntry.findMany({
+      this.prisma.ledgerEntry.findMany({
         where: { reference: { startsWith: 'pool:' } },
         select: { type: true, amount: true, metadata: true, reference: true },
       }),
@@ -235,14 +239,14 @@ export class AdminController {
     if (status) where.status = status;
 
     const [payments, total] = await Promise.all([
-      prisma.transaction.findMany({
+      this.prisma.transaction.findMany({
         where,
         orderBy: { updatedAt: 'desc' },
         take: parseInt(limit || '50'),
         skip: parseInt(offset || '0'),
         include: { user: { select: { id: true, telegramId: true, kycStatus: true } } },
       }),
-      prisma.transaction.count({ where }),
+      this.prisma.transaction.count({ where }),
     ]);
 
     return { payments, total, limit: parseInt(limit || '50'), offset: parseInt(offset || '0') };
@@ -251,7 +255,7 @@ export class AdminController {
   @Get('payments/manual-review')
   @ApiOperation({ summary: 'Payments requiring manual review' })
   async manualReviewQueue() {
-    const payments = await prisma.transaction.findMany({
+    const payments = await this.prisma.transaction.findMany({
       where: {
         OR: [
           { status: 'FAILED', metadata: { path: ['needsManualReview'], equals: true } },
@@ -270,7 +274,7 @@ export class AdminController {
   @Get('payments/:id/timeline')
   @ApiOperation({ summary: 'Full payment timeline (ledger + status changes)' })
   async paymentTimeline(@Param('id') paymentId: string) {
-    const payment = await prisma.transaction.findUnique({
+    const payment = await this.prisma.transaction.findUnique({
       where: { id: paymentId },
       include: { user: { select: { id: true, telegramId: true, kycStatus: true } } },
     });
@@ -278,7 +282,7 @@ export class AdminController {
     if (!payment) return { error: 'Payment not found' };
 
     // Get all ledger entries related to this payment
-    const ledgerEntries = await prisma.ledgerEntry.findMany({
+    const ledgerEntries = await this.prisma.ledgerEntry.findMany({
       where: {
         OR: [
           { reference: `hold:${paymentId}` },
@@ -289,15 +293,14 @@ export class AdminController {
       orderBy: { createdAt: 'asc' },
     });
 
-    // Get admin actions from audit log
-    const auditRaw = await redis.lrange(`audit:admin:${paymentId}`, 0, -1);
-    const adminActions = auditRaw.map(r => JSON.parse(r));
+    // Get admin actions from audit log (PostgreSQL)
+    const adminActions = await this.audit.findByEntity(paymentId, 'ADMIN');
 
-    // Get webhook history
-    const webhookRaw = await redis.lrange('audit:webhooks', 0, -1);
-    const webhooks = webhookRaw
-      .map(r => JSON.parse(r))
-      .filter((w: any) => w.providerTxId === (payment.metadata as any)?.providerTxId);
+    // Get webhook history (PostgreSQL)
+    const providerTxId = (payment.metadata as any)?.providerTxId;
+    const webhooks = providerTxId
+      ? await this.audit.findWebhooksByProviderTxId(providerTxId)
+      : [];
 
     const timeline = [
       { time: payment.createdAt, event: 'CREATED', details: { type: payment.type, amount: payment.amount } },
@@ -332,11 +335,11 @@ export class AdminController {
   ) {
     const adminId = req.user.id;
     const traceId = req.traceId;
-    const payment = await prisma.transaction.findUnique({ where: { id: paymentId } });
+    const payment = await this.prisma.transaction.findUnique({ where: { id: paymentId } });
     if (!payment) return { error: 'Not found' };
     if (payment.status === 'COMPLETED') return { error: 'Already settled' };
 
-    await prisma.$transaction(async (tx) => {
+    await this.prisma.$transaction(async (tx) => {
       // Update transaction
       await tx.transaction.update({
         where: { id: paymentId },
@@ -394,12 +397,12 @@ export class AdminController {
   ) {
     const adminId = req.user.id;
     const traceId = req.traceId;
-    const payment = await prisma.transaction.findUnique({ where: { id: paymentId } });
+    const payment = await this.prisma.transaction.findUnique({ where: { id: paymentId } });
     if (!payment) return { error: 'Not found' };
     if (payment.status === 'COMPLETED') return { error: 'Cannot reverse settled payment' };
     if (payment.status === 'CANCELLED') return { error: 'Already reversed' };
 
-    await prisma.$transaction(async (tx) => {
+    await this.prisma.$transaction(async (tx) => {
       const holdEntry = await tx.ledgerEntry.findFirst({
         where: { reference: `hold:${paymentId}` },
       });
@@ -446,7 +449,7 @@ export class AdminController {
     });
 
     // Invalidate balance cache
-    await redis.del(`balance:${payment.userId}:*`).catch(() => {});
+    await this.redis.del(`balance:${payment.userId}:*`).catch(() => {});
 
     await this.auditAction(paymentId, 'REVERSE', { adminId, traceId, reason: body.reason });
     this.logger.log(`[Admin][trace:${traceId || 'n/a'}] ${adminId} reversed ${paymentId}. Reason: ${body.reason}`);
@@ -462,7 +465,7 @@ export class AdminController {
     const alerts: { severity: string; type: string; message: string; count?: number }[] = [];
 
     // 1. Drift check
-    const reconcileStr = await redis.get('reconciliation:hourly:latest');
+    const reconcileStr = await this.redis.get('reconciliation:hourly:latest');
     if (reconcileStr) {
       const reconcile = JSON.parse(reconcileStr);
       if (reconcile.status === 'DRIFT') {
@@ -471,7 +474,7 @@ export class AdminController {
     }
 
     // 2. Stuck PROCESSING
-    const stuckProcessing = await prisma.transaction.count({
+    const stuckProcessing = await this.prisma.transaction.count({
       where: { status: 'PROCESSING', updatedAt: { lt: new Date(Date.now() - 3600_000) } },
     });
     if (stuckProcessing > 0) {
@@ -479,7 +482,7 @@ export class AdminController {
     }
 
     // 3. Manual review spike
-    const manualReview = await prisma.transaction.count({
+    const manualReview = await this.prisma.transaction.count({
       where: { status: 'FAILED', metadata: { path: ['needsManualReview'], equals: true } },
     });
     if (manualReview > 5) {
@@ -489,7 +492,7 @@ export class AdminController {
     }
 
     // 4. Pool low
-    const poolStr = await redis.get('fiat_pool:balance');
+    const poolStr = await this.redis.get('fiat_pool:balance');
     if (poolStr) {
       const pool = parseFloat(poolStr);
       if (pool < 10000) {
@@ -498,7 +501,7 @@ export class AdminController {
     }
 
     // 5. Stale pending deposits
-    const stalePending = await prisma.transaction.count({
+    const stalePending = await this.prisma.transaction.count({
       where: { type: 'DEPOSIT', status: 'PENDING', createdAt: { lt: new Date(Date.now() - 3600_000) } },
     });
     if (stalePending > 0) {
@@ -516,20 +519,20 @@ export class AdminController {
   @ApiOperation({ summary: 'System statistics' })
   async getStats() {
     const [totalUsers, totalPayments, totalDeposits, completedPayments, failedPayments] = await Promise.all([
-      prisma.user.count(),
-      prisma.transaction.count({ where: { type: { in: ['PAYMENT_QR', 'WITHDRAWAL'] } } }),
-      prisma.transaction.count({ where: { type: 'DEPOSIT' } }),
-      prisma.transaction.count({ where: { status: 'COMPLETED', type: { in: ['PAYMENT_QR', 'WITHDRAWAL'] } } }),
-      prisma.transaction.count({ where: { status: 'FAILED' } }),
+      this.prisma.user.count(),
+      this.prisma.transaction.count({ where: { type: { in: ['PAYMENT_QR', 'WITHDRAWAL'] } } }),
+      this.prisma.transaction.count({ where: { type: 'DEPOSIT' } }),
+      this.prisma.transaction.count({ where: { status: 'COMPLETED', type: { in: ['PAYMENT_QR', 'WITHDRAWAL'] } } }),
+      this.prisma.transaction.count({ where: { status: 'FAILED' } }),
     ]);
 
-    const totalVolume = await prisma.transaction.aggregate({
+    const totalVolume = await this.prisma.transaction.aggregate({
       where: { status: 'COMPLETED', type: { in: ['PAYMENT_QR', 'WITHDRAWAL'] } },
       _sum: { fiatAmount: true },
     });
 
-    const reconcile = await redis.get('reconciliation:hourly:latest');
-    const poolBalance = await redis.get('fiat_pool:balance');
+    const reconcile = await this.redis.get('reconciliation:hourly:latest');
+    const poolBalance = await this.redis.get('fiat_pool:balance');
 
     return {
       users: totalUsers,
@@ -544,21 +547,20 @@ export class AdminController {
   @Get('audit/:paymentId')
   @ApiOperation({ summary: 'Admin action audit log for a payment' })
   async getAuditLog(@Param('paymentId') paymentId: string) {
-    const raw = await redis.lrange(`audit:admin:${paymentId}`, 0, -1);
-    return { paymentId, actions: raw.map(r => JSON.parse(r)) };
+    const actions = await this.audit.findByEntity(paymentId, 'ADMIN');
+    return { paymentId, actions };
   }
 
   // ============ PRIVATE ============
 
   private async auditAction(paymentId: string, action: string, details: any) {
-    const entry = {
-      paymentId,
+    await this.audit.record({
+      category: 'ADMIN',
       action,
-      ...details,
-      timestamp: new Date().toISOString(),
-    };
-    await redis.lpush(`audit:admin:${paymentId}`, JSON.stringify(entry));
-    await redis.lpush('audit:admin:all', JSON.stringify(entry));
-    await redis.ltrim('audit:admin:all', 0, 9999);
+      entityId: paymentId,
+      actor: details.adminId,
+      detail: details.reason,
+      metadata: details,
+    });
   }
 }

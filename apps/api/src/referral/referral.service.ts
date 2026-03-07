@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 
@@ -8,6 +8,8 @@ const MAX_BONUS_PER_REFERRAL = 1000; // max 1000 RUB per referral
 
 @Injectable()
 export class ReferralService {
+  private readonly logger = new Logger(ReferralService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
@@ -161,6 +163,6 @@ export class ReferralService {
       },
     });
 
-    console.log(`[Referral] Bonus ${bonus.toFixed(2)} RUB credited to referrer ${user.referredBy} for payment by ${userId}`);
+    this.logger.log(`Bonus ${bonus.toFixed(2)} RUB credited to referrer ${user.referredBy} for payment by ${userId}`);
   }
 }

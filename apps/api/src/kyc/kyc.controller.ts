@@ -8,7 +8,6 @@ import {
   Request,
   HttpCode,
   HttpStatus,
-  RawBodyRequest,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -34,6 +33,14 @@ export class KycController {
   @ApiOperation({ summary: 'Get KYC verification status and limits' })
   async getStatus(@Request() req: any) {
     return this.kycService.getKycStatus(req.user.id);
+  }
+
+  @Get('token')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get Sumsub access token for WebSDK (re-issue without creating a new applicant)' })
+  async getToken(@Request() req: any) {
+    return this.kycService.getToken(req.user.id);
   }
 
   @Post('webhook')

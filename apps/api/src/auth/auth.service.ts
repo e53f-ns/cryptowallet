@@ -33,10 +33,17 @@ export class AuthService {
     const isNew = !user;
     this.logger.log(`[trace:${traceId || 'n/a'}] telegram auth accepted: tgUser=${telegramUser.id} new=${isNew}`);
 
+    const tgMeta = {
+      firstName: telegramUser.first_name,
+      lastName: telegramUser.last_name || null,
+      username: telegramUser.username || null,
+    };
+
     if (!user) {
       user = await this.prisma.user.create({
         data: {
           telegramId: String(telegramUser.id),
+          metadata: tgMeta,
         },
       });
 
@@ -54,6 +61,12 @@ export class AuthService {
       this.wallet.initializeWallets(user.id).catch(err => {
         this.logger.error(`Failed to initialize wallets for ${user.id}: ${err.message}`);
       });
+    } else {
+      // Update Telegram profile info on each login
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { metadata: { ...(user.metadata as any || {}), ...tgMeta } },
+      });
     }
 
     // Генерируем токены
@@ -64,6 +77,9 @@ export class AuthService {
       user: {
         id: user.id,
         telegramId: user.telegramId,
+        firstName: tgMeta.firstName,
+        lastName: tgMeta.lastName,
+        username: tgMeta.username,
         kycStatus: user.kycStatus,
         hasPin: !!user.pinHash,
         referralCode: user.referralCode,
@@ -75,7 +91,7 @@ export class AuthService {
   async refreshToken(refreshToken: string) {
     try {
       const payload = this.jwt.verify(refreshToken, {
-        secret: process.env.JWT_SECRET || 'dev-secret-change-in-production',
+        secret: process.env.JWT_SECRET,
       });
 
       const user = await this.prisma.user.findUnique({

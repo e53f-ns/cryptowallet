@@ -18,7 +18,7 @@ export class WalletService {
       where: { userId },
     });
 
-    // TODO: fetch real-time exchange rates
+    // Fallback rates used when RateService cache is unavailable
     const rates: Record<string, number> = { TRON_USDT: 90.0, TON: 400.0 };
 
     const walletsWithBalance = await Promise.all(
@@ -84,7 +84,7 @@ export class WalletService {
       keyName = generated.keyName;
       this.logger.log(`Generated Vault-backed ${networkEnum} address for user ${userId}: ${address}`);
     } else {
-      if ((process.env.NODE_ENV || 'development') === 'production') {
+      if (process.env.NODE_ENV === 'production') {
         throw new Error('Vault unavailable: address generation is forbidden in production');
       }
 

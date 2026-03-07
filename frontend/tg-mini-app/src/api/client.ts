@@ -35,6 +35,8 @@ class ApiClient {
   }
 
   async request(path: string, options: RequestInit = {}): Promise<any> {
+    const url = `${API_BASE}${path}`;
+    const method = options.method || 'GET';
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...(options.headers as Record<string, string>),
@@ -44,12 +46,17 @@ class ApiClient {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
 
-    const response = await fetch(`${API_BASE}${path}`, {
+    const response = await fetch(url, {
       ...options,
       headers,
     });
 
     const json = await response.json().catch(() => null);
+
+    // Debug: log failed requests so 404s are visible in browser console
+    if (!response.ok) {
+      console.warn(`[API] ${method} ${url} → ${response.status}`, json);
+    }
 
     // Handle 401 — clear token, trigger logout, redirect to login
     if (response.status === 401) {
@@ -65,10 +72,9 @@ class ApiClient {
     }
 
     if (!response.ok) {
-      // Unified error format: { success: false, data: null, error: { message, statusCode } }
       const errMsg = json?.error?.message;
       throw new Error(
-        Array.isArray(errMsg) ? errMsg[0] : errMsg || `HTTP ${response.status}`,
+        Array.isArray(errMsg) ? errMsg[0] : errMsg || `${method} ${path} failed: HTTP ${response.status}`,
       );
     }
 
@@ -144,7 +150,7 @@ class ApiClient {
    */
   async authDev(): Promise<{
     accessToken: string;
-    user: { id: string; telegramId: string; hasPin: boolean };
+    user: { id: string; telegramId: string; firstName?: string; lastName?: string; username?: string; hasPin: boolean };
     isNew: boolean;
   }> {
     if (!DEV_TOKEN) {
@@ -159,11 +165,29 @@ class ApiClient {
       this.clearToken();
       throw new Error('Dev token is invalid: ' + err.message);
     }
-    return {
-      accessToken: DEV_TOKEN,
-      user: { id: 'dev', telegramId: 'dev', hasPin: false },
-      isNew: true,
-    };
+    // Fetch real user profile to get name, kycStatus, etc.
+    try {
+      const profile = await this.get('/user/profile');
+      return {
+        accessToken: DEV_TOKEN,
+        user: {
+          id: profile.id,
+          telegramId: profile.telegramId,
+          firstName: profile.firstName || undefined,
+          lastName: profile.lastName || undefined,
+          username: profile.username || undefined,
+          hasPin: profile.hasPin ?? false,
+        },
+        isNew: false,
+      };
+    } catch {
+      // Profile fetch failed — use minimal fallback
+      return {
+        accessToken: DEV_TOKEN,
+        user: { id: 'dev', telegramId: 'dev', hasPin: false },
+        isNew: true,
+      };
+    }
   }
 
   /**

@@ -70,7 +70,7 @@ export const useAuthStore = create<AuthStore>((set, get) => {
         return;
       }
 
-      // Restore user object from localStorage
+      // Restore user object from localStorage as initial fallback
       let user: AuthUser | null = null;
       if (savedUser) {
         try {
@@ -80,17 +80,40 @@ export const useAuthStore = create<AuthStore>((set, get) => {
         }
       }
 
+      // Fetch fresh user profile from API (gets up-to-date firstName, etc.)
+      const refreshUserProfile = async (fallback: AuthUser | null): Promise<AuthUser | null> => {
+        try {
+          const p = await api.get('/user/profile');
+          const fresh: AuthUser = {
+            id: p.id || fallback?.id || '',
+            telegramId: p.telegramId || fallback?.telegramId || '',
+            firstName: p.firstName || undefined,
+            lastName: p.lastName || undefined,
+            username: p.username || undefined,
+            hasPin: p.hasPin ?? fallback?.hasPin ?? false,
+            kycStatus: p.kycStatus || fallback?.kycStatus,
+            referralCode: p.referralCode || fallback?.referralCode,
+          };
+          localStorage.setItem(LS_USER, JSON.stringify(fresh));
+          return fresh;
+        } catch {
+          return fallback;
+        }
+      };
+
       // Try a lightweight API call to verify token is still valid
       try {
         await api.get('/wallet/balance');
-        set({ isAuthenticated: true, user });
+        user = await refreshUserProfile(user);
+        set({ isAuthenticated: true, user, isPinSet: user?.hasPin || get().isPinSet });
       } catch (err: any) {
         // Token might be expired — try refresh
         if (refreshToken) {
           try {
             const result = await api.refreshAccessToken(refreshToken);
             localStorage.setItem(LS_REFRESH_TOKEN, result.refreshToken);
-            set({ isAuthenticated: true, user });
+            user = await refreshUserProfile(user);
+            set({ isAuthenticated: true, user, isPinSet: user?.hasPin || get().isPinSet });
           } catch {
             // Refresh also failed — force logout
             get().logout();

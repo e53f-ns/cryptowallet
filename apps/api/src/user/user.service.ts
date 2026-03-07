@@ -49,4 +49,22 @@ export class UserService {
       },
     };
   }
+
+  async updateProfile(userId: string, data: { firstName?: string; lastName?: string; username?: string }) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('User not found');
+
+    const meta = (user.metadata as any) || {};
+    const updated = { ...meta };
+    if (data.firstName !== undefined) updated.firstName = data.firstName;
+    if (data.lastName !== undefined) updated.lastName = data.lastName;
+    if (data.username !== undefined) updated.username = data.username;
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { metadata: updated },
+    });
+
+    return this.getProfile(userId);
+  }
 }

@@ -75,6 +75,22 @@ export class KycService {
     };
   }
 
+  // ==================== TOKEN ====================
+
+  /**
+   * Re-issue Sumsub access token for an existing applicant
+   */
+  async getToken(userId: string): Promise<{ accessToken: string; applicantId: string }> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new BadRequestException('User not found');
+    if (!user.kycApplicantId) {
+      throw new BadRequestException('KYC not initialized. Call POST /kyc/init first.');
+    }
+
+    const accessToken = await this.getAccessToken(user.kycApplicantId, userId);
+    return { accessToken, applicantId: user.kycApplicantId };
+  }
+
   // ==================== STATUS ====================
 
   async getKycStatus(userId: string) {

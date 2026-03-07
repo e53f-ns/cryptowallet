@@ -35,6 +35,14 @@ export class KycController {
     return this.kycService.getKycStatus(req.user.id);
   }
 
+  @Get('token')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get Sumsub access token for WebSDK (re-issue without creating a new applicant)' })
+  async getToken(@Request() req: any) {
+    return this.kycService.getToken(req.user.id);
+  }
+
   @Post('webhook')
   @ApiOperation({ summary: 'Sumsub webhook handler (server-to-server)' })
   @HttpCode(HttpStatus.OK)

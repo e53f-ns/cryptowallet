@@ -7,35 +7,63 @@ export class NotificationService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  /**
-   * Get notifications for a user
-   * TODO: Implement full notification persistence (currently uses in-memory stubs)
-   */
-  async getNotifications(userId: string, opts: { limit: number; offset: number }) {
-    // TODO: Replace with Prisma query when Notification model is added to schema
-    this.logger.log(`Fetching notifications for user ${userId}`);
+  async getNotifications(
+    userId: string,
+    opts: { limit: number; offset: number; unread?: boolean },
+  ) {
+    const where: any = { userId };
+    if (opts.unread) {
+      where.read = false;
+    }
+
+    const [notifications, total] = await Promise.all([
+      this.prisma.notification.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: opts.limit,
+        skip: opts.offset,
+      }),
+      this.prisma.notification.count({ where }),
+    ]);
+
     return {
-      notifications: [],
-      total: 0,
-      hasMore: false,
+      notifications,
+      total,
+      hasMore: opts.offset + notifications.length < total,
     };
   }
 
-  /**
-   * Mark notifications as read
-   * TODO: Implement when Notification model is added to schema
-   */
   async markAsRead(userId: string, notificationIds: string[]) {
-    this.logger.log(`Marking ${notificationIds.length} notifications as read for user ${userId}`);
-    return { updated: notificationIds.length };
+    const result = await this.prisma.notification.updateMany({
+      where: { id: { in: notificationIds }, userId },
+      data: { read: true },
+    });
+    return { updated: result.count };
   }
 
-  /**
-   * Mark all notifications as read
-   * TODO: Implement when Notification model is added to schema
-   */
   async markAllAsRead(userId: string) {
-    this.logger.log(`Marking all notifications as read for user ${userId}`);
-    return { updated: 0 };
+    const result = await this.prisma.notification.updateMany({
+      where: { userId, read: false },
+      data: { read: true },
+    });
+    return { updated: result.count };
+  }
+
+  async markOneAsRead(userId: string, notificationId: string) {
+    const result = await this.prisma.notification.updateMany({
+      where: { id: notificationId, userId },
+      data: { read: true },
+    });
+    return { updated: result.count };
+  }
+
+  async create(data: {
+    userId: string;
+    type: 'DEPOSIT' | 'WITHDRAWAL' | 'PAYMENT' | 'KYC' | 'SECURITY' | 'SYSTEM' | 'REFERRAL';
+    title: string;
+    body: string;
+    entityId?: string;
+  }) {
+    return this.prisma.notification.create({ data });
   }
 }

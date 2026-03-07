@@ -81,6 +81,49 @@ Verify PIN code.
 
 ---
 
+## User
+
+### GET /api/user/profile
+Get current user profile.
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "uuid",
+    "telegramId": "123456",
+    "firstName": "Ivan",
+    "lastName": "Petrov",
+    "username": "ivanp",
+    "kycStatus": "NONE",
+    "kycLevel": 0,
+    "hasPin": false,
+    "referralCode": "ABC123",
+    "createdAt": "2024-01-01T00:00:00.000Z"
+  },
+  "error": null
+}
+```
+
+### PATCH /api/user/profile
+Update user profile.
+
+| Param | Type | In | Required |
+|-------|------|-----|----------|
+| firstName | string | body | no |
+| lastName | string | body | no |
+| username | string | body | no |
+
+```json
+{
+  "success": true,
+  "data": { "...same as GET /api/user/profile" },
+  "error": null
+}
+```
+
+---
+
 ## Wallet
 
 ### GET /api/wallet/balance
@@ -220,6 +263,29 @@ Same format as above with `"pair": "TON_RUB"`.
 ---
 
 ## Payment (QR)
+
+### POST /api/payment/scan
+Parse QR code and return structured data without creating a payment.
+
+| Param | Type | In | Required |
+|-------|------|-----|----------|
+| qrData | string | body | yes |
+
+```json
+{
+  "success": true,
+  "data": {
+    "isValid": true,
+    "recipient": "Bank Name / Account",
+    "amount": 1000,
+    "currency": "RUB",
+    "bankName": "Sberbank",
+    "purpose": "Payment for services",
+    "raw": "https://qr.nspk.ru/..."
+  },
+  "error": null
+}
+```
 
 ### POST /api/payment/preview
 Parse QR code, calculate amounts, lock rate for 30s.
@@ -416,6 +482,20 @@ Initialize KYC verification — returns Sumsub WebSDK access token.
 }
 ```
 
+### GET /api/kyc/token
+Re-issue Sumsub access token for WebSDK (requires KYC to be initialized first).
+
+```json
+{
+  "success": true,
+  "data": {
+    "accessToken": "sbx:...",
+    "applicantId": "..."
+  },
+  "error": null
+}
+```
+
 ### GET /api/kyc/status
 Get KYC verification status and limits.
 
@@ -453,13 +533,24 @@ Get user notifications.
 |-------|------|-----|----------|
 | limit | number | query | no (default: 20) |
 | offset | number | query | no (default: 0) |
+| unread | boolean | query | no |
 
 ```json
 {
   "success": true,
   "data": {
-    "notifications": [],
-    "total": 0,
+    "notifications": [
+      {
+        "id": "uuid",
+        "type": "DEPOSIT",
+        "title": "Deposit received",
+        "body": "You received 100 USDT",
+        "entityId": "tx-uuid",
+        "read": false,
+        "createdAt": "2024-01-01T00:00:00.000Z"
+      }
+    ],
+    "total": 1,
     "hasMore": false
   },
   "error": null
@@ -467,17 +558,38 @@ Get user notifications.
 ```
 
 ### PATCH /api/notifications/read
-Mark notifications as read.
+Mark specific notifications as read (batch).
 
 | Param | Type | In | Required |
 |-------|------|-----|----------|
-| notificationIds | string[] | body | no |
-| all | boolean | body | no |
+| notificationIds | string[] (UUID) | body | yes |
 
 ```json
 {
   "success": true,
   "data": { "updated": 3 },
+  "error": null
+}
+```
+
+### POST /api/notifications/read-all
+Mark all notifications as read.
+
+```json
+{
+  "success": true,
+  "data": { "updated": 10 },
+  "error": null
+}
+```
+
+### PATCH /api/notifications/:id/read
+Mark a single notification as read.
+
+```json
+{
+  "success": true,
+  "data": { "updated": 1 },
   "error": null
 }
 ```

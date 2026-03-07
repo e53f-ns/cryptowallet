@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { LedgerService } from './ledger.service';
 import { VaultService } from '../vault/vault.service';
+import { CryptoKeyService } from './crypto-key.service';
 
 @Injectable()
 export class WalletService {
@@ -11,6 +12,7 @@ export class WalletService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly vault: VaultService,
+    private readonly cryptoKey: CryptoKeyService,
   ) {}
 
   async getBalance(userId: string) {
@@ -72,35 +74,10 @@ export class WalletService {
       return this.formatDepositResponse(wallet);
     }
 
-    // Generate new address
-    let address: string;
-    let keyName: string | null = null;
-
-    if (this.vault.isAvailable()) {
-      // Production: Generate via Vault Transit
-      const vaultNetwork = networkEnum === 'TRON_USDT' ? 'TRON' : 'TON';
-      const generated = await this.vault.generateKey(userId, vaultNetwork as 'TRON' | 'TON');
-      address = generated.address;
-      keyName = generated.keyName;
-      this.logger.log(`Generated Vault-backed ${networkEnum} address for user ${userId}: ${address}`);
-    } else {
-      if (process.env.NODE_ENV === 'production') {
-        throw new Error('Vault unavailable: address generation is forbidden in production');
-      }
-
-      // Dev/test fallback only
-      const crypto = require('crypto');
-      const seed = crypto.createHash('sha256')
-        .update(`${userId}:${networkEnum}:${process.env.JWT_SECRET || 'dev'}`)
-        .digest('hex');
-
-      if (networkEnum === 'TRON_USDT') {
-        address = `T${seed.slice(0, 33)}`;
-      } else {
-        address = `EQ${Buffer.from(seed, 'hex').toString('base64url').slice(0, 46)}`;
-      }
-      this.logger.warn(`Generated dev address (no Vault) for user ${userId}: ${address}`);
-    }
+    // Generate real blockchain address
+    const generated = await this.cryptoKey.generateAddress(networkEnum as 'TRON_USDT' | 'TON');
+    const address = generated.address;
+    this.logger.log(`Generated real ${networkEnum} address for user ${userId}: ${address}`);
 
     // Upsert wallet (race-condition safe via unique constraint)
     try {
@@ -110,6 +87,7 @@ export class WalletService {
           userId,
           network: networkEnum,
           address,
+          encryptedPrivateKey: generated.encryptedPrivateKey,
         },
         update: {}, // If exists, don't change anything
       });

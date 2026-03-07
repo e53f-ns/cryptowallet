@@ -12,7 +12,8 @@ import { PinService } from '../auth/pin.service';
 import { v4 as uuid } from 'uuid';
 
 const RATE_LOCK_TTL = 30;
-const FEE_PERCENT = 1.0; // 1% withdrawal fee
+const FEE_PERCENT = 1.5; // 1.5% withdrawal fee
+const FEE_FIXED_RUB = 50; // 50 RUB fixed fee
 const MIN_WITHDRAWAL_RUB = 500;
 const MAX_WITHDRAWAL_RUB = 300_000; // Full KYC
 
@@ -62,8 +63,8 @@ export class WithdrawalService {
     return {
       available: true,
       methods: [
-        { type: 'SBP', label: 'СБП (по номеру телефона)', icon: '📱', fee: `${FEE_PERCENT}%`, minAmount: MIN_WITHDRAWAL_RUB, estimatedTime: '1-5 мин' },
-        { type: 'CARD', label: 'На банковскую карту', icon: '💳', fee: `${FEE_PERCENT}%`, minAmount: MIN_WITHDRAWAL_RUB, estimatedTime: '5-30 мин' },
+        { type: 'SBP', label: 'СБП (по номеру телефона)', icon: '📱', fee: `${FEE_PERCENT}% + ${FEE_FIXED_RUB}₽`, minAmount: MIN_WITHDRAWAL_RUB, estimatedTime: '1-5 мин' },
+        { type: 'CARD', label: 'На банковскую карту', icon: '💳', fee: `${FEE_PERCENT}% + ${FEE_FIXED_RUB}₽`, minAmount: MIN_WITHDRAWAL_RUB, estimatedTime: '5-30 мин' },
       ],
       savedMethods: savedMethods.map(m => ({
         id: m.id,
@@ -73,7 +74,7 @@ export class WithdrawalService {
         lastUsed: m.lastUsed,
       })),
       limits,
-      fee: `${FEE_PERCENT}%`,
+      fee: `${FEE_PERCENT}% + ${FEE_FIXED_RUB}₽`,
     };
   }
 
@@ -104,7 +105,7 @@ export class WithdrawalService {
     const rateData = rateStr ? JSON.parse(rateStr) : null;
     const rate = rateData?.rawRate || (network === 'TON' ? 400 : 90);
 
-    const fee = amount * (FEE_PERCENT / 100);
+    const fee = amount * (FEE_PERCENT / 100) + FEE_FIXED_RUB;
     const netAmount = amount - fee;
     const cryptoAmount = amount / rate; // total crypto to deduct
     const feeCrypto = fee / rate;

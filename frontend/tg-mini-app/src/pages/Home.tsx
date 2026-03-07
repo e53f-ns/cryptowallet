@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWalletStore } from '../stores/wallet';
 import { useAuthStore } from '../stores/auth';
+import NewsFeed from '../components/NewsFeed';
 import {
   Text,
   Spacer,
@@ -229,10 +230,10 @@ export default function Home() {
   const [balanceHidden, setBalanceHidden] = useState(false);
   const [greeting, setGreeting] = useState('');
 
-  // Resolve display name: store → Telegram initDataUnsafe → fallback
+  // Resolve display name + avatar: store → Telegram initDataUnsafe → fallback
   const tgUser = (window as any).Telegram?.WebApp?.initDataUnsafe?.user;
   const displayName = user?.firstName || tgUser?.first_name || null;
-  console.log('[HOME] user from store:', JSON.stringify(user), '| tgUser:', JSON.stringify(tgUser), '| displayName:', displayName);
+  const avatarUrl = tgUser?.photo_url || undefined;
 
   // Computed balance values
   const usdtWallet = wallets.find((w) => w.network === 'TRON_USDT');
@@ -399,7 +400,7 @@ export default function Home() {
       <FadeUp delay={0}>
         <div style={headerStyle}>
           <div style={greetingBlockStyle}>
-            <Avatar name={displayName || 'User'} size={42} />
+            <Avatar src={avatarUrl} name={displayName || 'User'} size={42} />
             <div>
               <Text size="xs" color={colors.textSecondary} weight="medium">
                 {greeting}
@@ -530,6 +531,13 @@ export default function Home() {
             </div>
           )}
         </div>
+      </FadeUp>
+
+      <Spacer size={4} />
+
+      {/* ── News Feed ── */}
+      <FadeUp delay={130}>
+        <NewsFeed />
       </FadeUp>
 
       <Spacer size={4} />

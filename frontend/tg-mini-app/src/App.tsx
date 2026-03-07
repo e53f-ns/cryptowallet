@@ -12,13 +12,14 @@ import Profile from './pages/Profile';
 import Onboarding from './pages/Onboarding';
 import Notifications from './pages/Notifications';
 import DesignPreview from './pages/DesignPreview';
+import PinScreen from './pages/PinScreen';
 import Layout from './components/Layout';
 import { useAuthStore } from './stores/auth';
 import { Spinner, colors, spacing } from './design-system';
 
 // ═════════════════════════════════════════════════════════════════════════════
 
-type AppState = 'loading' | 'onboarding' | 'auth' | 'ready';
+type AppState = 'loading' | 'onboarding' | 'auth' | 'pin' | 'ready';
 
 export default function App() {
   const {
@@ -29,7 +30,6 @@ export default function App() {
 
   // Listen for auth store changes to handle 401 logout
   useEffect(() => {
-    // Subscribe to auth changes — if user gets logged out (401), go back to auth
     const unsub = useAuthStore.subscribe((state) => {
       if (!state.isAuthenticated && appState === 'ready') {
         setAppState('auth');
@@ -46,8 +46,11 @@ export default function App() {
       const state = useAuthStore.getState();
       if (!state.isOnboardingDone) {
         setAppState('onboarding');
-      } else if (!state.isAuthenticated || !state.isPinSet) {
+      } else if (!state.isAuthenticated) {
         setAppState('auth');
+      } else if (state.isPinSet) {
+        // User has PIN set — require PIN entry
+        setAppState('pin');
       } else {
         setAppState('ready');
       }
@@ -111,6 +114,16 @@ export default function App() {
           />
         </Routes>
       </Layout>
+    );
+  }
+
+  // PIN verification: user is authenticated but needs to enter PIN
+  if (appState === 'pin') {
+    return (
+      <PinScreen
+        onSuccess={() => setAppState('ready')}
+        onResetPin={() => { logout(); setAppState('auth'); }}
+      />
     );
   }
 

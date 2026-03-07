@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../common/prisma.service';
 import { TelegramService } from './telegram.service';
 import { WalletService } from '../wallet/wallet.service';
+import { ReferralService } from '../referral/referral.service';
 
 @Injectable()
 export class AuthService {
@@ -13,6 +14,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly telegram: TelegramService,
     private readonly wallet: WalletService,
+    private readonly referral: ReferralService,
   ) {}
 
   async authenticateTelegram(initData: string, traceId?: string) {
@@ -24,6 +26,7 @@ export class AuthService {
       throw new UnauthorizedException('Невалидные данные Telegram');
     }
     const telegramUser = validation.user;
+    const startParam = (validation as any).startParam as string | undefined;
 
     // Ищем или создаём пользователя
     let user = await this.prisma.user.findUnique({
@@ -61,6 +64,14 @@ export class AuthService {
       this.wallet.initializeWallets(user.id).catch(err => {
         this.logger.error(`Failed to initialize wallets for ${user.id}: ${err.message}`);
       });
+
+      // Process referral code from start_param (e.g. "ref_ABC123")
+      if (startParam && startParam.startsWith('ref_')) {
+        const refCode = startParam.slice(4);
+        this.referral.applyReferralCode(user.id, refCode).catch(err => {
+          this.logger.warn(`Referral apply failed for ${user.id}: ${err.message}`);
+        });
+      }
     } else {
       // Update Telegram profile info on each login
       await this.prisma.user.update({

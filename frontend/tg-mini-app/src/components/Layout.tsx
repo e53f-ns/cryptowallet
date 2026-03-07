@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 interface Props {
@@ -5,9 +6,42 @@ interface Props {
   hideTabBar?: boolean;
 }
 
+// Inject page transition keyframes once
+function ensureTransitionStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('page-transition-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'page-transition-styles';
+  style.textContent = `
+    @keyframes page-enter {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .page-transition {
+      animation: page-enter 250ms ease-out both;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
 export default function Layout({ children, hideTabBar }: Props) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [transitionKey, setTransitionKey] = useState(location.pathname);
+
+  useEffect(() => {
+    ensureTransitionStyles();
+  }, []);
+
+  useEffect(() => {
+    setTransitionKey(location.pathname);
+  }, [location.pathname]);
 
   const tabs = [
     { path: '/', icon: 'home', label: 'Главная' },
@@ -23,7 +57,11 @@ export default function Layout({ children, hideTabBar }: Props) {
 
   return (
     <div className="app">
-      <main className="content">{children}</main>
+      <main className="content">
+        <div key={transitionKey} className="page-transition">
+          {children}
+        </div>
+      </main>
       {!hideTabBar && <nav className="tab-bar">
         {tabs.map((tab) => (
           <button

@@ -53,13 +53,16 @@ enum KycStatus {
 // ==================== WALLETS ====================
 
 model Wallet {
-  id        String   @id @default(uuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id])
-  network   Network
-  address   String   @unique
-  metadata  Json?
-  createdAt DateTime @default(now())
+  id                  String    @id @default(uuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id])
+  network             Network
+  address             String    @unique
+  encryptedPrivateKey String?
+  balance             Decimal   @default(0) @db.Decimal(20, 8)
+  lastCheckedAt       DateTime?
+  metadata            Json?
+  createdAt           DateTime  @default(now())
 
   ledgerEntries LedgerEntry[]
 

@@ -1,4 +1,5 @@
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
+// VITE_API_URL = host only (e.g. "https://backend.example.com"), /api is always appended
+const API_BASE = `${import.meta.env.VITE_API_URL || ''}/api`;
 const DEV_TOKEN = import.meta.env.VITE_DEV_TOKEN || '';
 const LS_ACCESS_TOKEN = 'auth_token';
 
@@ -222,3 +223,4 @@ class ApiClient {
 }
 
 export const api = new ApiClient();
+export { API_BASE };

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, API_BASE } from '../api/client';
 import {
   Button,
   Card,
@@ -319,8 +319,7 @@ export default function Pay() {
   }, [preview]);
 
   function listenStatus(paymentId: string) {
-    const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
-    const es = new EventSource(`${baseUrl}/payment/${paymentId}/events`);
+    const es = new EventSource(`${API_BASE}/payment/${paymentId}/events`);
     es.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);

@@ -8,6 +8,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { PinService } from './pin.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -22,6 +23,7 @@ export class AuthController {
   ) {}
 
   @Post('telegram')
+  @Throttle({ default: { ttl: 60000, limit: 5 } })
   @ApiOperation({ summary: 'Авторизация через Telegram' })
   @HttpCode(HttpStatus.OK)
   async telegramAuth(@Request() req: any, @Body() dto: TelegramAuthDto) {
@@ -30,6 +32,7 @@ export class AuthController {
 
   @Post('pin/setup')
   @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { ttl: 60000, limit: 5 } })
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Установка PIN-кода' })
   @HttpCode(HttpStatus.OK)
@@ -39,6 +42,7 @@ export class AuthController {
 
   @Post('pin/verify')
   @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { ttl: 60000, limit: 5 } })
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Проверка PIN-кода' })
   @HttpCode(HttpStatus.OK)
@@ -47,6 +51,7 @@ export class AuthController {
   }
 
   @Post('refresh')
+  @Throttle({ default: { ttl: 60000, limit: 10 } })
   @ApiOperation({ summary: 'Обновление токена' })
   @HttpCode(HttpStatus.OK)
   async refreshToken(@Body('refreshToken') refreshToken: string) {

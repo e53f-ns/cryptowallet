@@ -23,8 +23,12 @@ export class CryptoKeyService {
   constructor(private readonly config: ConfigService) {
     const secret =
       this.config.get<string>('WALLET_ENCRYPTION_KEY') ||
-      this.config.get<string>('JWT_SECRET') ||
-      'dev-secret';
+      this.config.get<string>('JWT_SECRET');
+    if (!secret) {
+      throw new Error(
+        'WALLET_ENCRYPTION_KEY or JWT_SECRET must be set — refusing to start with default secret',
+      );
+    }
     this.encryptionKey = crypto.scryptSync(secret, 'wallet-keys-salt', 32);
   }
 

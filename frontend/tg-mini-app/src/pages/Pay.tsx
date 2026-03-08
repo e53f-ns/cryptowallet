@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, API_BASE } from '../api/client';
+import { useWalletStore } from '../stores/wallet';
 import {
   Button,
   Card,
@@ -35,24 +36,6 @@ interface Preview {
   recipient: string;
   expiresIn: number;
 }
-
-// ─── Mock data ───────────────────────────────────────────────────────────────
-
-const MOCK_PREVIEW: Preview = {
-  paymentId: 'mock-001',
-  fiatAmount: 1250,
-  fiatCurrency: '₽',
-  cryptoAmount: '13.51',
-  cryptoNetwork: 'TRON_USDT',
-  rate: '92.5',
-  spread: '0.5%',
-  fee: '0.07',
-  totalCrypto: '13.58',
-  recipient: 'Coffee House',
-  expiresIn: 60,
-};
-
-const MOCK_BALANCE_AFTER = '1 270.92';
 
 // Height of bottom tab bar + extra breathing room
 const NAV_BAR_HEIGHT = 80;
@@ -167,6 +150,9 @@ function ScanFrameSvg() {
 
 export default function Pay() {
   const navigate = useNavigate();
+  const { wallets } = useWalletStore();
+  const usdtWallet = wallets.find((w) => w.network === 'TRON_USDT');
+  const currentBalance = usdtWallet ? Number(usdtWallet.balance).toFixed(2) : '—';
   const [step, setStep] = useState<PayStep>('scan');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState('');
@@ -269,11 +255,9 @@ export default function Pay() {
       setPreview(data);
       setTimer(data.expiresIn);
       setStep('confirm');
-    } catch {
-      // Fallback to mock for demo
-      setPreview(MOCK_PREVIEW);
-      setTimer(MOCK_PREVIEW.expiresIn);
-      setStep('confirm');
+    } catch (err: any) {
+      setError(err?.message || 'Не удалось обработать QR-код. Попробуйте другой.');
+      setStep('error');
     }
   }
 
@@ -305,16 +289,10 @@ export default function Pay() {
     try {
       await api.post('/payment/confirm', { paymentId: preview.paymentId });
       listenStatus(preview.paymentId);
-    } catch {
-      // Demo: simulate success after delay
-      setPaymentStatus('Оплата обрабатывается...');
-      setTimeout(() => {
-        setPaymentStatus('Подтверждение...');
-      }, 1200);
-      setTimeout(() => {
-        try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success'); } catch {}
-        setStep('success');
-      }, 2500);
+    } catch (err: any) {
+      setError(err?.message || 'Не удалось подтвердить платёж');
+      try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('error'); } catch {}
+      setStep('error');
     }
   }, [preview]);
 
@@ -338,8 +316,8 @@ export default function Pay() {
     };
     es.onerror = () => {
       es.close();
-      // fallback: simulate success
-      setTimeout(() => setStep('success'), 2000);
+      setError('Потеряно соединение. Проверьте статус в истории.');
+      setStep('error');
     };
   }
 
@@ -621,7 +599,7 @@ export default function Pay() {
               <Divider style={{ margin: `${spacing[2]}px 0` }} />
               <div style={rowStyle}>
                 <Text size="sm" color={colors.textSecondary}>Остаток</Text>
-                <Text size="sm" weight="medium" color={colors.success}>{MOCK_BALANCE_AFTER} USDT</Text>
+                <Text size="sm" weight="medium" color={colors.success}>{currentBalance} USDT</Text>
               </div>
             </div>
 
@@ -768,7 +746,7 @@ export default function Pay() {
                 <Divider style={{ margin: `${spacing[1]}px 0` }} />
                 <div style={rowStyle}>
                   <Text size="sm" color={colors.textSecondary}>Остаток</Text>
-                  <Text size="sm" weight="medium" color={colors.success}>{MOCK_BALANCE_AFTER} USDT</Text>
+                  <Text size="sm" weight="medium" color={colors.success}>{currentBalance} USDT</Text>
                 </div>
               </div>
             </>

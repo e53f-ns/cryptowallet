@@ -30,6 +30,7 @@
     "typescript": "^5.4.0"
   },
   "dependencies": {
+    "@nestjs/config": "^4.0.3",
     "@nestjs/schedule": "^6.1.1",
     "@nestjs/throttler": "^6.5.0",
     "@ton/crypto": "^3.3.0",

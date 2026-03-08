@@ -7,6 +7,7 @@
  */
 
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
@@ -38,13 +39,14 @@ export class BalanceCheckerService {
     private readonly ledger: LedgerService,
     private readonly telegramBot: TelegramBotService,
     private readonly notifications: NotificationService,
+    private readonly config: ConfigService,
   ) {
-    const tronEnv = (process.env.TRON_NETWORK || 'testnet') as 'mainnet' | 'testnet';
-    const tonEnv = (process.env.TON_NETWORK || 'testnet') as 'mainnet' | 'testnet';
+    const tronEnv = (this.config.get<string>('TRON_NETWORK') || 'testnet') as 'mainnet' | 'testnet';
+    const tonEnv = (this.config.get<string>('TON_NETWORK') || 'testnet') as 'mainnet' | 'testnet';
     this.tronNet = TRON_NETWORKS[tronEnv];
     this.tonNet = TON_NETWORKS[tonEnv];
-    this.tronApiKey = process.env.TRON_API_KEY || process.env.TRONGRID_API_KEY || '';
-    this.tonApiKey = process.env.TON_API_KEY || process.env.TONCENTER_API_KEY || '';
+    this.tronApiKey = this.config.get<string>('TRON_API_KEY', '');
+    this.tonApiKey = this.config.get<string>('TON_API_KEY', '');
   }
 
   /**

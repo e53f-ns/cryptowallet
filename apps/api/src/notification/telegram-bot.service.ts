@@ -6,6 +6,7 @@
  */
 
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 const TELEGRAM_API = 'https://api.telegram.org';
 
@@ -15,8 +16,8 @@ export class TelegramBotService {
   private readonly botToken: string;
   private readonly enabled: boolean;
 
-  constructor() {
-    this.botToken = process.env.TELEGRAM_BOT_TOKEN || '';
+  constructor(private readonly config: ConfigService) {
+    this.botToken = this.config.get<string>('TELEGRAM_BOT_TOKEN', '');
     this.enabled = !!this.botToken && this.botToken !== 'test-bot-token-placeholder';
 
     if (!this.enabled) {

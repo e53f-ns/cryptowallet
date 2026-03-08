@@ -6,6 +6,7 @@
  */
 
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 
 export interface GeneratedWallet {
@@ -19,9 +20,11 @@ export class CryptoKeyService {
   private readonly logger = new Logger(CryptoKeyService.name);
   private readonly encryptionKey: Buffer;
 
-  constructor() {
-    // Derive encryption key from JWT_SECRET (in production use Vault encrypt/decrypt)
-    const secret = process.env.WALLET_ENCRYPTION_KEY || process.env.JWT_SECRET || 'dev-secret';
+  constructor(private readonly config: ConfigService) {
+    const secret =
+      this.config.get<string>('WALLET_ENCRYPTION_KEY') ||
+      this.config.get<string>('JWT_SECRET') ||
+      'dev-secret';
     this.encryptionKey = crypto.scryptSync(secret, 'wallet-keys-salt', 32);
   }
 

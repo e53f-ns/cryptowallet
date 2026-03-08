@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 
@@ -13,6 +14,7 @@ export class ReferralService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly config: ConfigService,
   ) {}
 
   /**
@@ -36,7 +38,7 @@ export class ReferralService {
     const totalBonus = referrals.reduce((s, r) => s + Number(r.bonusPaid), 0);
 
     // Generate share link
-    const botUsername = process.env.TELEGRAM_BOT_USERNAME || 'CryptoWalletBot';
+    const botUsername = this.config.get<string>('TELEGRAM_BOT_USERNAME', 'CryptoWalletBot');
     const shareLink = `https://t.me/${botUsername}?start=ref_${user.referralCode}`;
 
     return {
@@ -154,15 +156,48 @@ export class ReferralService {
 
     if (bonus <= 0) return;
 
-    // Credit bonus to referrer
-    // TODO: Create ledger entry for referral bonus
-    await this.prisma.referral.update({
-      where: { id: referral.id },
-      data: {
-        bonusPaid: { increment: bonus },
-      },
+    // Credit bonus to referrer via ledger + update referral record atomically
+    const referrerWallet = await this.prisma.wallet.findFirst({
+      where: { userId: user.referredBy, network: 'TRON_USDT' },
     });
 
-    this.logger.log(`Bonus ${bonus.toFixed(2)} RUB credited to referrer ${user.referredBy} for payment by ${userId}`);
+    if (!referrerWallet) {
+      this.logger.warn(`Referrer ${user.referredBy} has no TRON_USDT wallet — skipping bonus`);
+      return;
+    }
+
+    const bonusUsdt = bonus / (paymentFiatAmount > 0 ? paymentFiatAmount : 1); // approximate USDT
+    const reference = `referral:${referral.id}:${Date.now()}`;
+
+    await this.prisma.$transaction(async (tx) => {
+      // Get current balance
+      const lastEntry = await tx.ledgerEntry.findFirst({
+        where: { userId: user.referredBy!, walletId: referrerWallet.id },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { balance: true },
+      });
+      const currentBalance = lastEntry ? Number(lastEntry.balance) : 0;
+
+      // Create ledger credit entry
+      await tx.ledgerEntry.create({
+        data: {
+          userId: user.referredBy!,
+          walletId: referrerWallet.id,
+          type: 'CREDIT',
+          amount: bonusUsdt,
+          balance: currentBalance + bonusUsdt,
+          reference,
+          metadata: { type: 'referral_bonus', refereeId: userId, fiatBonus: bonus },
+        },
+      });
+
+      // Update referral bonus total
+      await tx.referral.update({
+        where: { id: referral.id },
+        data: { bonusPaid: { increment: bonus } },
+      });
+    });
+
+    this.logger.log(`Bonus ${bonus.toFixed(2)} RUB (${bonusUsdt.toFixed(4)} USDT) credited to referrer ${user.referredBy} for payment by ${userId}`);
   }
 }

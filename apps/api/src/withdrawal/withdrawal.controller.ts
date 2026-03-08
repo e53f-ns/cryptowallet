@@ -1,5 +1,6 @@
 import { Controller, Post, Get, Body, Param, Headers, UseGuards, Request, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { WithdrawalService } from './withdrawal.service';
 import { WithdrawalPreviewDto, WithdrawalConfirmDto } from './withdrawal.dto';
@@ -32,6 +33,7 @@ export class WithdrawalController {
   }
 
   @Post('confirm')
+  @Throttle({ default: { ttl: 60000, limit: 3 } })
   @ApiOperation({ summary: 'Confirm withdrawal: PIN + HOLD + enqueue' })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   @HttpCode(HttpStatus.OK)

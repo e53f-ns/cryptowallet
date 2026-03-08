@@ -1,5 +1,20 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type CSSProperties } from 'react';
 import { api } from '../api/client';
+import {
+  Button,
+  Text,
+  Spacer,
+  Spinner,
+  Skeleton,
+  colors,
+  spacing,
+  radii,
+  fontSize,
+  fontWeight,
+  fontFamily,
+  gradients,
+  shadows,
+} from '../design-system';
 
 interface ReferralInfo {
   referralCode: string;
@@ -13,18 +28,25 @@ interface ReferralInfo {
 
 export default function Referral() {
   const [info, setInfo] = useState<ReferralInfo | null>(null);
+  const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [code, setCode] = useState('');
   const [applying, setApplying] = useState(false);
   const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
 
   useEffect(() => { loadInfo(); }, []);
 
   async function loadInfo() {
+    setLoading(true);
+    setError('');
     try {
       const data = await api.get('/referral');
       setInfo(data);
-    } catch {}
+    } catch (err: any) {
+      setError(err?.message || 'Не удалось загрузить');
+    }
+    setLoading(false);
   }
 
   async function copyLink() {
@@ -34,141 +56,284 @@ export default function Referral() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback for TG Mini App
-      // @ts-ignore
-      if (window.Telegram?.WebApp?.openTelegramLink) {
-        // @ts-ignore
-        window.Telegram.WebApp.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(info.shareLink)}&text=${encodeURIComponent(info.shareText)}`);
-      }
+      shareViaTG();
     }
   }
 
-  async function shareViaTG() {
+  function shareViaTG() {
     if (!info) return;
-    // @ts-ignore
-    if (window.Telegram?.WebApp) {
-      // @ts-ignore
-      window.Telegram.WebApp.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(info.shareLink)}&text=${encodeURIComponent(info.shareText)}`);
+    const tg = (window as any).Telegram?.WebApp;
+    const url = `https://t.me/share/url?url=${encodeURIComponent(info.shareLink)}&text=${encodeURIComponent(info.shareText)}`;
+    if (tg?.openTelegramLink) {
+      tg.openTelegramLink(url);
     } else {
-      window.open(`https://t.me/share/url?url=${encodeURIComponent(info.shareLink)}`, '_blank');
+      window.open(url, '_blank');
     }
   }
 
   async function applyCode() {
     if (!code.trim()) return;
     setApplying(true);
+    setMsg('');
     try {
       const res = await api.post('/referral/apply', { code: code.trim() });
       setMsg(res.message);
       loadInfo();
     } catch (err: any) {
-      setMsg(err.message);
+      setMsg(err?.message || 'Ошибка');
     }
     setApplying(false);
   }
 
-  const fmt = (n: number) => n.toLocaleString('ru-RU');
+  // ─── Styles ────────────────────────────────────────────────────────────────
+
+  const pageStyle: CSSProperties = {
+    padding: `${spacing[4]}px ${spacing[4]}px ${spacing[12]}px`,
+    minHeight: '100vh',
+    background: colors.background,
+  };
+
+  const statRowStyle: CSSProperties = {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr 1fr',
+    gap: spacing[2],
+  };
+
+  const statCardStyle = (accent = false): CSSProperties => ({
+    padding: `${spacing[4]}px ${spacing[3]}px`,
+    borderRadius: radii.lg,
+    textAlign: 'center',
+    background: accent ? gradients.primary : colors.surface2,
+    border: `1px solid ${accent ? 'rgba(61,43,168,0.5)' : colors.border}`,
+    boxShadow: accent ? shadows.button : 'none',
+  });
+
+  const codeBoxStyle: CSSProperties = {
+    background: colors.surface,
+    border: `1px solid ${colors.border}`,
+    borderRadius: radii.lg,
+    padding: spacing[4],
+    textAlign: 'center',
+  };
+
+  const stepStyle: CSSProperties = {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: spacing[3],
+    padding: `${spacing[3]}px 0`,
+  };
+
+  const stepNumStyle: CSSProperties = {
+    width: 28,
+    height: 28,
+    borderRadius: '50%',
+    background: gradients.primary,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.bold,
+    fontFamily,
+    color: colors.white,
+    flexShrink: 0,
+  };
+
+  const refItemStyle: CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    gap: spacing[3],
+    padding: `${spacing[3]}px ${spacing[4]}px`,
+    background: colors.surface,
+    border: `1px solid ${colors.border}`,
+    borderRadius: radii.md,
+  };
+
+  // ─── Loading state ─────────────────────────────────────────────────────────
+
+  if (loading) {
+    return (
+      <div style={pageStyle}>
+        <Spacer size={4} />
+        <Skeleton height={24} width="50%" />
+        <Spacer size={3} />
+        <div style={statRowStyle}>
+          <Skeleton height={80} radius={radii.lg} />
+          <Skeleton height={80} radius={radii.lg} />
+          <Skeleton height={80} radius={radii.lg} />
+        </div>
+        <Spacer size={4} />
+        <Skeleton height={120} radius={radii.lg} />
+      </div>
+    );
+  }
+
+  if (error && !info) {
+    return (
+      <div style={{ ...pageStyle, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+        <Text size="md" color={colors.error}>{error}</Text>
+        <Spacer size={3} />
+        <Button onClick={loadInfo}>Повторить</Button>
+      </div>
+    );
+  }
+
+  if (!info) return null;
 
   return (
-    <div className="page referral fade-in-up">
-      <h1>Пригласи друзей</h1>
-      <p className="subtitle">Получайте бонусы за каждого друга</p>
+    <div style={pageStyle}>
+      {/* Header */}
+      <Text size="xl" weight="bold" style={{ display: 'block' }}>Пригласи друзей</Text>
+      <Spacer size={1} />
+      <Text size="sm" color={colors.textSecondary}>Получайте бонусы за каждого друга</Text>
+      <Spacer size={4} />
 
       {/* Stats */}
-      {info && (
-        <div className="ref-stats">
-          <div className="ref-stat-card accent">
-            <div className="ref-stat-value">{info.stats.totalBonus} ₽</div>
-            <div className="ref-stat-label">Заработано</div>
-          </div>
-          <div className="ref-stat-card">
-            <div className="ref-stat-value">{info.stats.active}</div>
-            <div className="ref-stat-label">Активных</div>
-          </div>
-          <div className="ref-stat-card">
-            <div className="ref-stat-value">{info.stats.total}</div>
-            <div className="ref-stat-label">Всего</div>
-          </div>
+      <div style={statRowStyle}>
+        <div style={statCardStyle(true)}>
+          <Text size="lg" weight="bold" style={{ display: 'block' }}>{info.stats.totalBonus} ₽</Text>
+          <Text size="xs" color="rgba(255,255,255,0.7)" style={{ display: 'block', marginTop: 4 }}>
+            Заработано
+          </Text>
         </div>
-      )}
+        <div style={statCardStyle()}>
+          <Text size="lg" weight="bold" style={{ display: 'block' }}>{info.stats.active}</Text>
+          <Text size="xs" color={colors.textSecondary} style={{ display: 'block', marginTop: 4 }}>
+            Активных
+          </Text>
+        </div>
+        <div style={statCardStyle()}>
+          <Text size="lg" weight="bold" style={{ display: 'block' }}>{info.stats.total}</Text>
+          <Text size="xs" color={colors.textSecondary} style={{ display: 'block', marginTop: 4 }}>
+            Всего
+          </Text>
+        </div>
+      </div>
+      <Spacer size={4} />
 
-      {/* Share */}
-      {info && (
-        <div className="ref-share-card">
-          <div className="ref-code-label">Ваш код</div>
-          <div className="ref-code">{info.referralCode}</div>
-          <div className="ref-share-btns">
-            <button className="ref-share-btn primary" onClick={shareViaTG}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/></svg>
-              Поделиться
-            </button>
-            <button className={`ref-share-btn ${copied ? 'copied' : ''}`} onClick={copyLink}>
-              {copied ? '✓ Скопировано' : 'Копировать'}
-            </button>
-          </div>
+      {/* Share card */}
+      <div style={codeBoxStyle}>
+        <Text size="xs" color={colors.textMuted} weight="semibold" style={{ textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+          Ваш код
+        </Text>
+        <Spacer size={2} />
+        <Text size="xl" weight="extrabold" style={{ letterSpacing: '2px', display: 'block' }}>
+          {info.referralCode}
+        </Text>
+        <Spacer size={4} />
+        <div style={{ display: 'flex', gap: spacing[2] }}>
+          <Button fullWidth onClick={shareViaTG} style={{ background: gradients.primary, boxShadow: shadows.button }}>
+            Поделиться
+          </Button>
+          <Button fullWidth variant="secondary" onClick={copyLink}>
+            {copied ? '✓ Скопировано' : 'Копировать'}
+          </Button>
         </div>
-      )}
+      </div>
+      <Spacer size={6} />
 
       {/* How it works */}
-      {info && (
-        <div className="ref-how">
-          <h3>Как это работает</h3>
-          <div className="ref-steps">
-            <div className="ref-step">
-              <div className="ref-step-num">1</div>
-              <div>
-                <div className="ref-step-title">Поделитесь ссылкой</div>
-                <div className="ref-step-desc">Отправьте друзьям ваш код</div>
-              </div>
-            </div>
-            <div className="ref-step">
-              <div className="ref-step-num">2</div>
-              <div>
-                <div className="ref-step-title">Друг регистрируется</div>
-                <div className="ref-step-desc">И делает {info.conditions.activationPayments} платежа</div>
-              </div>
-            </div>
-            <div className="ref-step">
-              <div className="ref-step-num">3</div>
-              <div>
-                <div className="ref-step-title">Вы получаете {info.conditions.bonusPercent}</div>
-                <div className="ref-step-desc">От каждого платежа друга (до {fmt(info.conditions.maxBonusPerReferral)} ₽)</div>
-              </div>
-            </div>
+      <Text size="md" weight="bold" style={{ display: 'block' }}>Как это работает</Text>
+      <Spacer size={2} />
+      <div>
+        <div style={stepStyle}>
+          <div style={stepNumStyle}>1</div>
+          <div>
+            <Text size="sm" weight="semibold" style={{ display: 'block' }}>Поделитесь ссылкой</Text>
+            <Text size="xs" color={colors.textSecondary}>Отправьте друзьям ваш код</Text>
           </div>
         </div>
-      )}
+        <div style={stepStyle}>
+          <div style={stepNumStyle}>2</div>
+          <div>
+            <Text size="sm" weight="semibold" style={{ display: 'block' }}>Друг регистрируется</Text>
+            <Text size="xs" color={colors.textSecondary}>И делает {info.conditions.activationPayments} платежа</Text>
+          </div>
+        </div>
+        <div style={stepStyle}>
+          <div style={stepNumStyle}>3</div>
+          <div>
+            <Text size="sm" weight="semibold" style={{ display: 'block' }}>
+              Вы получаете {info.conditions.bonusPercent}
+            </Text>
+            <Text size="xs" color={colors.textSecondary}>
+              От каждого платежа друга (до {info.conditions.maxBonusPerReferral.toLocaleString('ru-RU')} ₽)
+            </Text>
+          </div>
+        </div>
+      </div>
+      <Spacer size={4} />
 
       {/* Apply code */}
-      {info && !info.isReferred && (
-        <div className="ref-apply">
-          <h3>Есть код друга?</h3>
-          <div className="ref-apply-row">
-            <input value={code} onChange={e => setCode(e.target.value)} placeholder="Введите код" className="field-input" />
-            <button className="pay-btn" style={{ width: 'auto', padding: '14px 20px' }} onClick={applyCode} disabled={applying}>
+      {!info.isReferred && (
+        <>
+          <Text size="md" weight="bold" style={{ display: 'block' }}>Есть код друга?</Text>
+          <Spacer size={2} />
+          <div style={{ display: 'flex', gap: spacing[2] }}>
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="Введите код"
+              style={{
+                flex: 1,
+                background: colors.surface2,
+                border: `1px solid ${colors.border}`,
+                borderRadius: radii.md,
+                padding: `${spacing[2]}px ${spacing[3]}px`,
+                color: colors.text,
+                fontSize: fontSize.sm,
+                fontFamily,
+                outline: 'none',
+              }}
+            />
+            <Button variant="secondary" onClick={applyCode} disabled={applying}>
               {applying ? '...' : 'Применить'}
-            </button>
+            </Button>
           </div>
-          {msg && <p style={{ fontSize: 12, marginTop: 8, color: msg.includes('ошиб') ? 'var(--error)' : 'var(--success)' }}>{msg}</p>}
-        </div>
+          {msg && (
+            <>
+              <Spacer size={2} />
+              <Text size="xs" color={msg.includes('применён') ? colors.success : colors.error}>
+                {msg}
+              </Text>
+            </>
+          )}
+          <Spacer size={4} />
+        </>
       )}
 
       {/* Referral list */}
-      {info && info.referrals.length > 0 && (
-        <div className="ref-list">
-          <h3>Приглашённые</h3>
-          {info.referrals.map(r => (
-            <div key={r.id} className="ref-item">
-              <div className={`ref-item-dot ${r.status.toLowerCase()}`} />
-              <div className="ref-item-info">
-                <span>{r.status === 'ACTIVE' ? 'Активен' : 'Ожидание'}</span>
-                <span className="ref-item-date">{new Date(r.createdAt).toLocaleDateString('ru-RU')}</span>
+      {info.referrals.length > 0 && (
+        <>
+          <Text size="md" weight="bold" style={{ display: 'block' }}>Приглашённые</Text>
+          <Spacer size={2} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: spacing[2] }}>
+            {info.referrals.map((r) => (
+              <div key={r.id} style={refItemStyle}>
+                <div style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: r.status === 'ACTIVE' ? colors.success : colors.warning,
+                  flexShrink: 0,
+                }} />
+                <div style={{ flex: 1 }}>
+                  <Text size="sm" weight="medium">
+                    {r.status === 'ACTIVE' ? 'Активен' : 'Ожидание'}
+                  </Text>
+                  <Text size="xs" color={colors.textMuted} style={{ display: 'block', marginTop: 2 }}>
+                    {new Date(r.createdAt).toLocaleDateString('ru-RU')}
+                  </Text>
+                </div>
+                <Text size="sm" weight="semibold" color={colors.success}>
+                  +{r.bonusPaid} ₽
+                </Text>
               </div>
-              <div className="ref-item-bonus">+{r.bonusPaid} ₽</div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </>
       )}
+
+      <Spacer size={8} />
     </div>
   );
 }

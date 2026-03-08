@@ -29,7 +29,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       telegramId: user.telegramId,
       kycStatus: user.kycStatus,
       kycLevel: user.kycLevel,
-      role: payload.role || userRole,
+      role: userRole,
     };
   }
 }

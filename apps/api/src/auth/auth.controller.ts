@@ -12,7 +12,7 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { PinService } from './pin.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { TelegramAuthDto, SetupPinDto, VerifyPinDto } from './auth.dto';
+import { TelegramAuthDto, SetupPinDto, VerifyPinDto, RefreshTokenDto } from './auth.dto';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -54,7 +54,7 @@ export class AuthController {
   @Throttle({ default: { ttl: 60000, limit: 10 } })
   @ApiOperation({ summary: 'Обновление токена' })
   @HttpCode(HttpStatus.OK)
-  async refreshToken(@Body('refreshToken') refreshToken: string) {
-    return this.authService.refreshToken(refreshToken);
+  async refreshToken(@Body() dto: RefreshTokenDto) {
+    return this.authService.refreshToken(dto.refreshToken);
   }
 }

@@ -4,9 +4,8 @@
   "private": true,
   "packageManager": "npm@10.9.0",
   "workspaces": [
-    "apps/*",
-    "libs/*",
-    "frontend/*"
+    "apps/api",
+    "frontend/tg-mini-app"
   ],
   "scripts": {
     "dev": "turbo dev",

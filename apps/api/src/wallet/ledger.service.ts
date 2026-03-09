@@ -29,7 +29,7 @@ export class LedgerService {
           // Prevent concurrent balance races on same wallet.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
           return handler(tx);
-        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        });
       } catch (error: any) {
         // Prisma serialization failure
         if (error?.code === 'P2034' && attempt < 4) {
@@ -79,8 +79,8 @@ export class LedgerService {
             userId,
             walletId,
             type: 'CREDIT',
-            amount: new Prisma.Decimal(amount),
-            balance: new Prisma.Decimal(newBalance),
+            amount: amount,
+            balance: newBalance,
             reference,
             txHash,
             metadata: metadata || undefined,
@@ -148,8 +148,8 @@ export class LedgerService {
             userId,
             walletId,
             type: 'DEBIT',
-            amount: new Prisma.Decimal(amount),
-            balance: new Prisma.Decimal(newBalance),
+            amount: amount,
+            balance: newBalance,
             reference,
             txHash,
             metadata: metadata || undefined,
@@ -254,8 +254,8 @@ export class LedgerService {
             userId,
             walletId,
             type: 'DEBIT',
-            amount: new Prisma.Decimal(amount),
-            balance: new Prisma.Decimal(newBalance),
+            amount: amount,
+            balance: newBalance,
             reference,
             metadata: { subtype: 'HOLD', ...(metadata || {}) },
           },
@@ -305,8 +305,8 @@ export class LedgerService {
             userId,
             walletId,
             type: 'CREDIT',
-            amount: new Prisma.Decimal(amount),
-            balance: new Prisma.Decimal(newBalance),
+            amount: amount,
+            balance: newBalance,
             reference,
             metadata: { subtype: 'RELEASE', ...(metadata || {}) },
           },
@@ -357,8 +357,8 @@ export class LedgerService {
           data: {
             userId, walletId,
             type: 'DEBIT',
-            amount: new Prisma.Decimal(0), // no additional deduction
-            balance: new Prisma.Decimal(currentBalance),
+            amount: 0, // no additional deduction
+            balance: currentBalance,
             reference,
             metadata: { subtype: 'SETTLE', originalAmount: amount, ...(metadata || {}) },
           },
@@ -370,8 +370,8 @@ export class LedgerService {
             data: {
               userId, walletId,
               type: 'DEBIT',
-              amount: new Prisma.Decimal(0),
-              balance: new Prisma.Decimal(currentBalance),
+              amount: 0,
+              balance: currentBalance,
               reference: feeReference,
               metadata: { subtype: 'FEE', feeAmount, ...(metadata || {}) },
             },

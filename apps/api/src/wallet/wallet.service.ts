@@ -88,7 +88,8 @@ export class WalletService {
           network: networkEnum,
           address,
           encryptedPrivateKey: generated.encryptedPrivateKey,
-        },
+          metadata: keyName ? { vaultKeyName: keyName, vaultMode: 'transit' } : { mode: 'dev-fallback' },
+        } as any,
         update: {}, // If exists, don't change anything
       });
     } catch (err: any) {

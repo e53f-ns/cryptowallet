@@ -8,8 +8,9 @@ import { ReferralModule } from './referral/referral.module';
 import { VaultModule } from './vault/vault.module';
 import { SettlementModule } from './settlement/settlement.module';
 import { AdminModule } from './admin/admin.module';
+import { HealthModule } from './health/health.module';
 
 @Module({
-  imports: [VaultModule, AuthModule, WalletModule, PaymentModule, KycModule, WithdrawalModule, ReferralModule, SettlementModule, AdminModule],
+  imports: [VaultModule, AuthModule, WalletModule, PaymentModule, KycModule, WithdrawalModule, ReferralModule, SettlementModule, AdminModule, HealthModule],
 })
 export class AppModule {}

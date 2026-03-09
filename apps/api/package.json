@@ -2,10 +2,14 @@
   "name": "@cryptowallet/api",
   "version": "0.1.0",
   "private": true,
+  "prisma": {
+    "schema": "../../libs/prisma/schema.prisma"
+  },
   "scripts": {
     "dev": "nest start --watch",
     "build": "nest build",
     "start": "node dist/main",
+    "start:prod": "npx prisma migrate deploy && node dist/main",
     "lint": "eslint src/"
   },
   "dependencies": {
@@ -33,6 +37,7 @@
     "@types/bcryptjs": "^2.4.0",
     "@types/node": "^20.0.0",
     "@types/passport-jwt": "^4.0.0",
+    "prisma": "^5.10.0",
     "typescript": "^5.4.0"
   }
 }

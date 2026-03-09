@@ -1,5 +1,5 @@
 {
-  "name": "@cryptowallet/api",
+  "name": "api",
   "version": "0.1.0",
   "private": true,
   "engines": {
@@ -12,7 +12,7 @@
     "dev": "nest start --watch",
     "build": "nest build",
     "start": "node dist/main",
-    "start:prod": "npx prisma migrate deploy && node dist/main",
+    "start:prod": "node dist/main",
     "lint": "eslint src/"
   },
   "dependencies": {

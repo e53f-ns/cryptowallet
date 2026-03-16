@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "dev": "turbo dev",
-    "build": "turbo build",
+    "build": "turbo build --filter=!tg-mini-app",
     "lint": "turbo lint",
     "tg:smoke": "npx tsx tests/tg-initdata-smoke.test.ts",
     "pin:unit": "npx tsx tests/pin-verify.unit.test.ts",

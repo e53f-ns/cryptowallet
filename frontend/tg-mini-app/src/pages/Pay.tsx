@@ -7,6 +7,17 @@ function generateId() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
+function useKeyboardOpen() {
+  const onFocus = useCallback(() => {
+    document.body.classList.add('keyboard-open');
+  }, []);
+  const onBlur = useCallback(() => {
+    document.body.classList.remove('keyboard-open');
+  }, []);
+  useEffect(() => () => { document.body.classList.remove('keyboard-open'); }, []);
+  return { onFocus, onBlur };
+}
+
 type PayStep = 'scan' | 'preview' | 'pin' | 'processing' | 'success' | 'error';
 
 interface Preview {
@@ -24,6 +35,7 @@ interface Preview {
 }
 
 export default function Pay() {
+  const { onFocus, onBlur } = useKeyboardOpen();
   const [step, setStep] = useState<PayStep>('scan');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [pin, setPin] = useState('');
@@ -238,6 +250,8 @@ export default function Pay() {
                 onChange={e => setQrInput(e.target.value)}
                 placeholder="Вставьте содержимое QR"
                 onKeyDown={e => e.key === 'Enter' && handleManualSubmit()}
+                onFocus={onFocus}
+                onBlur={onBlur}
               />
               <Button style={{ width: 'auto', padding: '14px 20px' }} onClick={handleManualSubmit}>→</Button>
             </div>

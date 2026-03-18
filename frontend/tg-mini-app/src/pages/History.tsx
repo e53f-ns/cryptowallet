@@ -1,34 +1,69 @@
 import { useEffect, useState } from 'react';
 import { useWalletStore } from '../stores/wallet';
+import TransactionItem from '../components/TransactionItem';
+
+const FILTERS = [
+  { id: 'all', label: 'Все' },
+  { id: 'DEPOSIT', label: 'Пополнения' },
+  { id: 'PAYMENT_QR', label: 'Оплаты' },
+  { id: 'WITHDRAWAL', label: 'Выводы' },
+];
 
 export default function History() {
   const { transactions, loading, fetchTransactions } = useWalletStore();
   const [filter, setFilter] = useState('all');
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     fetchTransactions(50);
   }, []);
 
+  async function handleRefresh() {
+    setRefreshing(true);
+    await fetchTransactions(50);
+    setRefreshing(false);
+  }
+
   const filtered =
     filter === 'all'
       ? transactions
-      : transactions.filter((tx) => tx.type === filter);
-
-  const filters = [
-    { id: 'all', label: 'Все' },
-    { id: 'DEPOSIT', label: '📥 Пополнения' },
-    { id: 'PAYMENT_QR', label: '📤 Оплаты' },
-  ];
+      : transactions.filter(tx => tx.type === filter);
 
   return (
-    <div className="page history">
-      <h1>История операций</h1>
+    <div className="page">
+      {/* Header */}
+      <div className="page-header" style={{ justifyContent: 'space-between' }}>
+        <h1 className="page-title">История</h1>
+        <button
+          className="notif-btn"
+          onClick={handleRefresh}
+          aria-label="Обновить"
+          style={{ opacity: refreshing ? 0.5 : 1 }}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="var(--text-2)"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            style={{ transform: refreshing ? 'rotate(360deg)' : 'none', transition: refreshing ? 'transform 0.6s linear' : 'none' }}
+          >
+            <path d="M23 4v6h-6" />
+            <path d="M1 20v-6h6" />
+            <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" />
+          </svg>
+        </button>
+      </div>
 
-      <div className="filter-tabs">
-        {filters.map((f) => (
+      {/* Filter Pills */}
+      <div className="filter-pills">
+        {FILTERS.map(f => (
           <button
             key={f.id}
-            className={`filter-tab ${filter === f.id ? 'active' : ''}`}
+            className={`filter-pill ${filter === f.id ? 'active' : ''}`}
             onClick={() => setFilter(f.id)}
           >
             {f.label}
@@ -36,61 +71,41 @@ export default function History() {
         ))}
       </div>
 
-      {loading && <div className="loader">Загрузка...</div>}
-
-      {!loading && filtered.length === 0 && (
-        <div className="empty-state">Нет операций</div>
+      {/* Loading skeletons */}
+      {loading && transactions.length === 0 && (
+        <div className="skeleton-wrap">
+          {[0, 1, 2, 3, 4].map(i => (
+            <div key={i} className="skeleton" style={{ height: 72, borderRadius: 16 }} />
+          ))}
+        </div>
       )}
 
-      <div className="tx-list">
-        {filtered.map((tx) => (
-          <div key={tx.id} className="tx-row">
-            <div className="tx-icon">
-              {tx.type === 'DEPOSIT' ? '📥' : tx.type === 'PAYMENT_QR' ? '📤' : '🔄'}
-            </div>
-            <div className="tx-info">
-              <div className="tx-title">
-                {tx.type === 'DEPOSIT'
-                  ? 'Пополнение'
-                  : tx.type === 'PAYMENT_QR'
-                    ? tx.recipient || 'Оплата по QR'
-                    : tx.type}
-              </div>
-              <div className="tx-time">
-                {new Date(tx.createdAt).toLocaleString('ru-RU', {
-                  day: 'numeric',
-                  month: 'short',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </div>
-              <div className="tx-details">
-                <span className={`tx-status tx-status--${tx.status.toLowerCase()}`}>
-                  {tx.status === 'COMPLETED' ? '✅ Выполнено' :
-                   tx.status === 'PENDING' ? '⏳ Ожидание' :
-                   tx.status === 'PROCESSING' ? '🔄 Обработка' :
-                   tx.status === 'FAILED' ? '❌ Ошибка' : tx.status}
-                </span>
-                {tx.txHash && (
-                  <span className="tx-hash">
-                    {tx.txHash.substring(0, 8)}...{tx.txHash.substring(tx.txHash.length - 6)}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div className={`tx-amount ${tx.type === 'DEPOSIT' ? 'positive' : 'negative'}`}>
-              {tx.type === 'DEPOSIT' ? '+' : '-'}
-              {Number(tx.amount).toFixed(2)}
-              <div className="tx-network">{tx.network === 'TRON_USDT' ? 'USDT' : 'TON'}</div>
-              {tx.fiatAmount && (
-                <div className="tx-fiat">
-                  ≈ {Number(tx.fiatAmount).toLocaleString('ru-RU')} ₽
-                </div>
-              )}
-            </div>
+      {/* Empty state */}
+      {!loading && filtered.length === 0 && (
+        <div className="empty-state">
+          <div className="empty-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 3" />
+            </svg>
           </div>
-        ))}
-      </div>
+          <span className="empty-title">Нет операций</span>
+          <span className="empty-desc">
+            {filter === 'all'
+              ? 'Пополните кошелёк или произведите оплату'
+              : `Нет операций типа «${FILTERS.find(f => f.id === filter)?.label}»`}
+          </span>
+        </div>
+      )}
+
+      {/* Transaction list */}
+      {filtered.map((tx, i) => (
+        <TransactionItem
+          key={tx.id}
+          tx={tx}
+          style={{ animationDelay: `${i * 30}ms` }}
+        />
+      ))}
     </div>
   );
 }

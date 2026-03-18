@@ -4,9 +4,8 @@ import Dashboard from './pages/Dashboard';
 import Deposit from './pages/Deposit';
 import History from './pages/History';
 import Pay from './pages/Pay';
-import Kyc from './pages/Kyc';
 import Withdraw from './pages/Withdraw';
-import Referral from './pages/Referral';
+import Profile from './pages/Profile';
 import Layout from './components/Layout';
 import { api } from './api/client';
 
@@ -18,7 +17,6 @@ export default function App() {
     (async () => {
       try {
         const bypass = import.meta.env.DEV && import.meta.env.VITE_DEV_BYPASS_TELEGRAM_AUTH === 'true';
-
         if (!bypass) {
           await api.authTelegram();
         }
@@ -31,23 +29,31 @@ export default function App() {
   }, []);
 
   if (!authReady) {
-    return <div className="page"><div className="loader">Подключение Telegram...</div></div>;
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: '#8B8B9E', fontSize: 14, fontFamily: 'Inter, sans-serif' }}>
+        Подключение Telegram...
+      </div>
+    );
   }
 
   if (authError) {
-    return <div className="page"><div className="error-text">Ошибка Telegram auth: {authError}</div></div>;
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: '#EF4444', fontSize: 14, fontFamily: 'Inter, sans-serif', padding: 24, textAlign: 'center' }}>
+        Ошибка Telegram auth: {authError}
+      </div>
+    );
   }
 
   return (
     <Layout>
       <Routes>
         <Route path="/" element={<Dashboard />} />
+        <Route path="/deposit" element={<Deposit />} />
         <Route path="/deposit/:network" element={<Deposit />} />
         <Route path="/history" element={<History />} />
         <Route path="/pay" element={<Pay />} />
-        <Route path="/kyc" element={<Kyc />} />
         <Route path="/withdraw" element={<Withdraw />} />
-        <Route path="/referral" element={<Referral />} />
+        <Route path="/profile" element={<Profile />} />
       </Routes>
     </Layout>
   );

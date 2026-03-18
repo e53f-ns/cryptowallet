@@ -84,8 +84,6 @@ export default function Dashboard() {
       ),
       label: 'Пополнить',
       path: '/deposit',
-      color: 'var(--success)',
-      bg: 'var(--success-bg)',
     },
     {
       icon: (
@@ -98,8 +96,6 @@ export default function Dashboard() {
       ),
       label: 'Оплатить',
       path: '/pay',
-      color: 'var(--primary)',
-      bg: 'var(--primary-bg)',
       primary: true,
     },
     {
@@ -110,8 +106,6 @@ export default function Dashboard() {
       ),
       label: 'Вывести',
       path: '/withdraw',
-      color: 'var(--error)',
-      bg: 'var(--error-bg)',
     },
     {
       icon: (
@@ -121,10 +115,12 @@ export default function Dashboard() {
       ),
       label: 'История',
       path: '/history',
-      color: 'var(--text-2)',
-      bg: 'var(--surface-2)',
     },
   ];
+
+  function haptic() {
+    try { (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred('light'); } catch {}
+  }
 
   return (
     <div className="page dashboard">
@@ -137,7 +133,7 @@ export default function Dashboard() {
             <span className="dash-greeting-name">{userName}</span>
           </div>
         </div>
-        <button className="notif-btn" aria-label="Уведомления">
+        <button className="notif-btn" aria-label="Уведомления" onClick={haptic}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
             <path d="M13.73 21a2 2 0 01-3.46 0" />
@@ -146,7 +142,7 @@ export default function Dashboard() {
       </div>
 
       {/* Balance Card */}
-      <div className="balance-card fade-in-up" style={{ animationDelay: '60ms' }}>
+      <div className="balance-card fade-in-up" style={{ animationDelay: '60ms', background: 'linear-gradient(135deg, #13131A 0%, #1a1a2e 100%)', border: '1px solid #1E2A4A' }}>
         <div className="balance-label">ОСНОВНОЙ БАЛАНС</div>
         <div className="balance-row">
           <div>
@@ -159,12 +155,12 @@ export default function Dashboard() {
               </div>
             )}
             <div className="balance-fiat">
-              {balanceHidden ? '≈ ••••• ₽' : `≈ ${Math.round(rubleAmount).toLocaleString('ru-RU')} ₽`}
+              {balanceHidden ? `≈ ••••• ₽ | курс ${EXCHANGE_RATE} ₽` : `≈ ${Math.round(rubleAmount).toLocaleString('ru-RU')} ₽ | курс ${EXCHANGE_RATE} ₽`}
             </div>
           </div>
           <button
             className="balance-hide-btn"
-            onClick={() => setBalanceHidden((h) => !h)}
+            onClick={() => { haptic(); setBalanceHidden((h) => !h); }}
             aria-label={balanceHidden ? 'Показать баланс' : 'Скрыть баланс'}
           >
             {balanceHidden ? (
@@ -195,12 +191,12 @@ export default function Dashboard() {
           <button
             key={i}
             className={`action-btn${action.primary ? ' action-primary' : ''}`}
-            onClick={() => navigate(action.path)}
+            onClick={() => { haptic(); navigate(action.path); }}
           >
-            <span className="action-icon-wrap" style={{ background: action.bg, color: action.color }}>
+            <span className="action-icon-wrap" style={action.primary ? { background: '#3B6BF8', color: '#fff' } : { background: '#1A1A24', color: '#fff' }}>
               {action.icon}
             </span>
-            <span className="action-label">{action.label}</span>
+            <span className="action-label" style={{ color: action.primary ? '#3B6BF8' : '#fff' }}>{action.label}</span>
           </button>
         ))}
       </div>

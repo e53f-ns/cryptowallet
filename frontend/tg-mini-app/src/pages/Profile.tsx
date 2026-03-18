@@ -51,11 +51,15 @@ export default function Profile() {
   const [referral, setReferral] = useState<ReferralInfo | null>(null);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [apiName, setApiName] = useState('');
 
   useEffect(() => {
     Promise.all([
       api.get('/kyc/status').then(setKyc).catch(() => null),
       api.get('/referral').then(setReferral).catch(() => null),
+      api.get('/auth/me').then((u: any) => {
+        if (u?.telegramId) setApiName('');
+      }).catch(() => null),
     ]).finally(() => setLoading(false));
   }, []);
 

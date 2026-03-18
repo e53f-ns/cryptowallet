@@ -87,7 +87,7 @@ input {
 .content {
   flex: 1;
   padding: 0 16px;
-  padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ========== BOTTOM NAV ========== */
@@ -558,10 +558,12 @@ input {
   gap: 8px;
   border: none;
   font-family: var(--font);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 15px;
-  border-radius: var(--radius-btn);
-  padding: 16px 24px;
+  border-radius: 12px;
+  padding: 0 24px;
+  height: 52px;
+  min-height: 52px;
   transition: all var(--transition);
   cursor: pointer;
   width: 100%;
@@ -616,7 +618,9 @@ input {
 
 .btn-sm {
   font-size: 13px;
-  padding: 10px 16px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 16px;
 }
 
 .btn-icon {

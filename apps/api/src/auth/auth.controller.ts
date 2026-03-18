@@ -1,5 +1,6 @@
 import {
   Controller,
+  Get,
   Post,
   Body,
   UseGuards,
@@ -20,6 +21,14 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly pinService: PinService,
   ) {}
+
+  @Get('me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Текущий пользователь' })
+  async getMe(@Request() req: any) {
+    return req.user;
+  }
 
   @Post('telegram')
   @ApiOperation({ summary: 'Авторизация через Telegram' })

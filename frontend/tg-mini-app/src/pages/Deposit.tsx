@@ -56,6 +56,13 @@ export default function Deposit() {
     }
   }
 
+  function haptic(type: 'light' | 'success' = 'light') {
+    try {
+      if (type === 'success') (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
+      else (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred('light');
+    } catch {}
+  }
+
   async function copyAddress() {
     if (!address) return;
     try {
@@ -69,7 +76,7 @@ export default function Deposit() {
       document.body.removeChild(el);
     }
     setCopied(true);
-    (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
+    haptic('success');
     setTimeout(() => setCopied(false), 2000);
   }
 
@@ -96,7 +103,7 @@ export default function Deposit() {
           <button
             key={net.id}
             className={`network-card ${selectedNetwork === net.id ? 'active' : ''}`}
-            onClick={() => setSelectedNetwork(net.id)}
+            onClick={() => { haptic(); setSelectedNetwork(net.id); }}
           >
             <span className="network-icon" style={{ background: net.iconBg }}>
               {net.icon}

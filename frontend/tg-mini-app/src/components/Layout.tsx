@@ -20,6 +20,10 @@ export default function Layout({ children }: Props) {
     return location.pathname.startsWith(path);
   };
 
+  function haptic() {
+    try { (window as any).Telegram?.WebApp?.HapticFeedback?.selectionChanged(); } catch {}
+  }
+
   return (
     <div className="app">
       <main className="content">{children}</main>
@@ -28,7 +32,7 @@ export default function Layout({ children }: Props) {
           <button
             key={tab.path}
             className={`nav-item${tab.special ? ' nav-qr' : ''}${isActive(tab.path) ? ' active' : ''}`}
-            onClick={() => navigate(tab.path)}
+            onClick={() => { haptic(); navigate(tab.path); }}
           >
             <span className="nav-icon-wrap">
               <NavIcon name={tab.icon} active={isActive(tab.path)} special={tab.special} />

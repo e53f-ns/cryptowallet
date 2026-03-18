@@ -18,7 +18,12 @@ export default function History() {
     fetchTransactions(50);
   }, []);
 
+  function haptic() {
+    try { (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred('light'); } catch {}
+  }
+
   async function handleRefresh() {
+    haptic();
     setRefreshing(true);
     await fetchTransactions(50);
     setRefreshing(false);
@@ -64,7 +69,7 @@ export default function History() {
           <button
             key={f.id}
             className={`filter-pill ${filter === f.id ? 'active' : ''}`}
-            onClick={() => setFilter(f.id)}
+            onClick={() => { haptic(); setFilter(f.id); }}
           >
             {f.label}
           </button>

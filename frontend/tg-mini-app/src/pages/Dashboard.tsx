@@ -79,7 +79,7 @@ export default function Dashboard() {
     {
       icon: (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 3v14M12 17l-5-5M12 17l5 5M4 21h16" />
+          <path d="M12 3v14M12 17l-5-5M12 17l5-5M4 21h16" />
         </svg>
       ),
       label: 'Пополнить',

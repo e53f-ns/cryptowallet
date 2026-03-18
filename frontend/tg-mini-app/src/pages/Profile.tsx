@@ -1,13 +1,40 @@
-import { useEffect, useState } from 'react';
+import { Component, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import Avatar from '../components/Avatar';
 import Badge from '../components/Badge';
 import Button from '../components/Button';
 
-function getUserInfo() {
+// ── Error Boundary ────────────────────────────────────────────────────────────
+class ErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="page" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '48px 16px', gap: 12 }}>
+          <div style={{ fontSize: 48 }}>😔</div>
+          <div style={{ fontSize: 16, fontWeight: 700 }}>Не удалось загрузить профиль</div>
+          <div style={{ fontSize: 13, color: 'var(--text-2)', textAlign: 'center' }}>
+            Попробуйте перезапустить приложение
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function getTelegramUser() {
   try {
-    const tg = (window as any).Telegram?.WebApp;
-    const user = tg?.initDataUnsafe?.user;
+    const user = (window as any).Telegram?.WebApp?.initDataUnsafe?.user;
     if (user) {
       return {
         name: [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Пользователь',
@@ -19,8 +46,8 @@ function getUserInfo() {
 }
 
 interface KycStatus {
-  level: 'none' | 'basic' | 'full';
-  status: 'none' | 'pending' | 'verified' | 'rejected';
+  level?: string;
+  status?: string;
   limits?: {
     dailyLimit?: string;
     monthlyLimit?: string;
@@ -37,47 +64,46 @@ interface ReferralInfo {
   referrals?: Array<{ username: string; status: string; bonus: string; createdAt: string }>;
 }
 
-const KYC_STATUS_LABEL: Record<string, { label: string; variant: 'success' | 'warning' | 'error' | 'neutral' }> = {
+const KYC_LABEL: Record<string, { label: string; variant: 'success' | 'warning' | 'error' | 'neutral' }> = {
   verified: { label: 'Верифицирован', variant: 'success' },
-  VERIFIED: { label: 'Верифицирован', variant: 'success' },
-  pending: { label: 'На проверке', variant: 'warning' },
-  PENDING: { label: 'На проверке', variant: 'warning' },
-  rejected: { label: 'Отклонено', variant: 'error' },
-  REJECTED: { label: 'Отклонено', variant: 'error' },
-  none: { label: 'Не верифицирован', variant: 'neutral' },
-  NONE: { label: 'Не верифицирован', variant: 'neutral' },
+  pending:  { label: 'На проверке',   variant: 'warning' },
+  rejected: { label: 'Отклонено',     variant: 'error' },
+  none:     { label: 'Не верифицирован', variant: 'neutral' },
 };
 
-const FALLBACK_KYC_INFO = KYC_STATUS_LABEL.none;
+function kycLabel(status?: string) {
+  const key = (status || '').toLowerCase();
+  return KYC_LABEL[key] || KYC_LABEL.none;
+}
 
-export default function Profile() {
-  const { name, username } = getUserInfo();
+// ── Component ─────────────────────────────────────────────────────────────────
+function ProfileContent() {
+  // Telegram data available synchronously — no blank render
+  const { name, username } = getTelegramUser();
 
-  const [kyc, setKyc] = useState<KycStatus | null>(null);
+  const [kyc, setKyc]         = useState<KycStatus | null>(null);
   const [referral, setReferral] = useState<ReferralInfo | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [copied, setCopied]    = useState(false);
+  const [loading, setLoading]  = useState(true);
 
   useEffect(() => {
-    Promise.all([
-      api.get('/kyc/status').then((data: any) => setKyc(data)).catch(() => null),
-      api.get('/referral').then((data: any) => setReferral(data)).catch(() => null),
-      api.get('/auth/me').catch(() => null),
-    ]).finally(() => setLoading(false));
+    let alive = true;
+    (async () => {
+      try { const d = await api.get('/kyc/status');    if (alive) setKyc(d);     } catch {}
+      try { const d = await api.get('/referral');      if (alive) setReferral(d);} catch {}
+      try { await api.get('/auth/me');                                            } catch {}
+      if (alive) setLoading(false);
+    })();
+    return () => { alive = false; };
   }, []);
 
   async function copyLink() {
     const link = referral?.link || referral?.code || '';
     if (!link) return;
-    try {
-      await navigator.clipboard.writeText(link);
-    } catch {
+    try { await navigator.clipboard.writeText(link); } catch {
       const el = document.createElement('textarea');
-      el.value = link;
-      document.body.appendChild(el);
-      el.select();
-      document.execCommand('copy');
-      document.body.removeChild(el);
+      el.value = link; document.body.appendChild(el); el.select();
+      document.execCommand('copy'); document.body.removeChild(el);
     }
     setCopied(true);
     try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success'); } catch {}
@@ -96,81 +122,43 @@ export default function Profile() {
   }
 
   function handleLogout() {
-    try {
-      api.setToken('');
-      (window as any).Telegram?.WebApp?.close?.();
-    } catch {}
+    try { api.setToken(''); (window as any).Telegram?.WebApp?.close?.(); } catch {}
   }
 
-  // Safe lookup — fallback if status is unknown or undefined
-  const kycInfo = (kyc?.status && KYC_STATUS_LABEL[kyc.status]) || FALLBACK_KYC_INFO;
+  const info = kycLabel(kyc?.status);
 
   const settings = [
     {
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-          <path d="M13.73 21a2 2 0 01-3.46 0" />
-        </svg>
-      ),
-      label: 'Уведомления',
-      sub: 'Настройка оповещений',
-      onClick: undefined as (() => void) | undefined,
+      label: 'Уведомления', sub: 'Настройка оповещений', onClick: undefined as (() => void) | undefined,
+      icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" /></svg>,
     },
     {
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M2 12h20" />
-          <path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" />
-        </svg>
-      ),
-      label: 'Язык',
-      sub: 'Русский',
-      onClick: undefined as (() => void) | undefined,
+      label: 'Язык', sub: 'Русский', onClick: undefined as (() => void) | undefined,
+      icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M2 12h20" /><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" /></svg>,
     },
     {
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
-        </svg>
-      ),
-      label: 'Поддержка',
-      sub: 'Написать в чат',
-      onClick: () => {
-        try { (window as any).Telegram?.WebApp?.openTelegramLink('https://t.me/rightwallet_support'); } catch {}
-      },
+      label: 'Поддержка', sub: 'Написать в чат',
+      onClick: () => { try { (window as any).Telegram?.WebApp?.openTelegramLink('https://t.me/rightwallet_support'); } catch {} },
+      icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" /></svg>,
     },
   ];
 
   return (
     <div className="page">
-      {/* Hero */}
+      {/* Hero — always rendered synchronously */}
       <div className="profile-hero">
-        {loading ? (
-          <>
-            <div className="skeleton" style={{ width: 88, height: 88, borderRadius: '50%' }} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
-              <div className="skeleton" style={{ width: 140, height: 22, borderRadius: 8 }} />
-              <div className="skeleton" style={{ width: 100, height: 16, borderRadius: 6 }} />
-            </div>
-          </>
-        ) : (
-          <>
-            <Avatar name={name} size="xl" />
-            <div>
-              <div className="profile-name">{name}</div>
-              {username && <div className="profile-username">{username}</div>}
-            </div>
-          </>
-        )}
+        <Avatar name={name} size="xl" />
+        <div>
+          <div className="profile-name">{name}</div>
+          {username && <div className="profile-username">{username}</div>}
+        </div>
       </div>
 
       {/* KYC Card */}
       <div className="kyc-card" style={{ marginBottom: 16 }}>
         <div className="kyc-icon" style={{
           background: kyc?.status?.toLowerCase() === 'verified' ? 'var(--success-bg)' : 'var(--surface-2)',
-          color: kyc?.status?.toLowerCase() === 'verified' ? 'var(--success)' : 'var(--text-2)',
+          color:      kyc?.status?.toLowerCase() === 'verified' ? 'var(--success)'    : 'var(--text-2)',
         }}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 2l7 3.5v5c0 5.25-3 8.5-7 10.5-4-2-7-5.25-7-10.5v-5L12 2z" />
@@ -182,10 +170,13 @@ export default function Profile() {
           <div className="kyc-sub">
             {loading
               ? 'Загрузка...'
-              : `Уровень: ${kyc?.level?.toLowerCase() === 'full' ? 'Полный' : kyc?.level?.toLowerCase() === 'basic' ? 'Базовый' : 'Нет'}`}
+              : (() => {
+                  const lvl = (kyc?.level || '').toLowerCase();
+                  return `Уровень: ${lvl === 'full' ? 'Полный' : lvl === 'basic' ? 'Базовый' : 'Нет'}`;
+                })()}
           </div>
         </div>
-        {!loading && <Badge variant={kycInfo.variant}>{kycInfo.label}</Badge>}
+        {!loading && <Badge variant={info.variant}>{info.label}</Badge>}
       </div>
 
       {/* Limits */}
@@ -218,9 +209,7 @@ export default function Profile() {
         <div className="card-title">Реферальная программа</div>
 
         {loading ? (
-          <div className="skeleton-wrap" style={{ marginBottom: 12 }}>
-            <div className="skeleton" style={{ height: 60, borderRadius: 10 }} />
-          </div>
+          <div className="skeleton" style={{ height: 60, borderRadius: 10, marginBottom: 12 }} />
         ) : referral?.code ? (
           <div className="ref-code-box">
             <div className="ref-code-label">Ваш код</div>
@@ -232,9 +221,7 @@ export default function Profile() {
           <div className="ref-stats">
             {referral?.totalEarned !== undefined && (
               <div className="ref-stat">
-                <div className="ref-stat-value" style={{ color: 'var(--success)' }}>
-                  {Number(referral.totalEarned).toFixed(2)}
-                </div>
+                <div className="ref-stat-value" style={{ color: 'var(--success)' }}>{Number(referral.totalEarned).toFixed(2)}</div>
                 <div className="ref-stat-label">USDT заработано</div>
               </div>
             )}
@@ -253,50 +240,22 @@ export default function Profile() {
           </div>
         )}
 
-        {/* Share buttons */}
         <div style={{ display: 'flex', gap: 8 }}>
-          <Button onClick={shareRef} style={{ flex: 1, fontSize: 13, height: 44, minHeight: 44 }}>
-            Поделиться
-          </Button>
-          <Button
-            variant="secondary"
-            style={{ flex: 1, fontSize: 13, height: 44, minHeight: 44 }}
-            onClick={copyLink}
-          >
+          <Button onClick={shareRef} style={{ flex: 1, fontSize: 13, height: 44, minHeight: 44 }}>Поделиться</Button>
+          <Button variant="secondary" onClick={copyLink} style={{ flex: 1, fontSize: 13, height: 44, minHeight: 44 }}>
             {copied ? '✓ Скопировано' : 'Копировать'}
           </Button>
         </div>
 
-        {/* Referrals list */}
         {referral?.referrals && referral.referrals.length > 0 && (
           <div style={{ marginTop: 16 }}>
-            <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 10, textTransform: 'uppercase' as const, letterSpacing: '0.8px' }}>
-              Приглашённые
-            </p>
+            <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 10, textTransform: 'uppercase' as const, letterSpacing: '0.8px' }}>Приглашённые</p>
             {referral.referrals.slice(0, 5).map((r, i) => (
-              <div key={i} style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '10px 0',
-                borderBottom: i < Math.min(referral.referrals!.length, 5) - 1 ? '1px solid var(--border)' : 'none',
-              }}>
-                <div style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  background: r.status === 'active' || r.status === 'ACTIVE' ? 'var(--success)' : 'var(--warning)',
-                  flexShrink: 0,
-                }} />
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: i < Math.min(referral.referrals!.length, 5) - 1 ? '1px solid var(--border)' : 'none' }}>
+                <div style={{ width: 8, height: 8, borderRadius: '50%', background: (r.status || '').toLowerCase() === 'active' ? 'var(--success)' : 'var(--warning)', flexShrink: 0 }} />
                 <div style={{ flex: 1, fontSize: 13 }}>{r.username || 'Пользователь'}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-2)' }}>
-                  {new Date(r.createdAt).toLocaleDateString('ru-RU')}
-                </div>
-                {r.bonus && (
-                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--success)' }}>
-                    +{r.bonus}
-                  </div>
-                )}
+                <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{new Date(r.createdAt).toLocaleDateString('ru-RU')}</div>
+                {r.bonus && <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--success)' }}>+{r.bonus}</div>}
               </div>
             ))}
           </div>
@@ -306,15 +265,8 @@ export default function Profile() {
       {/* Settings */}
       <div className="card card-sm" style={{ marginBottom: 16 }}>
         {settings.map((item, i) => (
-          <div
-            key={i}
-            className="settings-item"
-            onClick={item.onClick}
-            style={i === settings.length - 1 ? { borderBottom: 'none' } : {}}
-          >
-            <div className="settings-icon" style={{ color: 'var(--text-2)' }}>
-              {item.icon}
-            </div>
+          <div key={i} className="settings-item" onClick={item.onClick} style={i === settings.length - 1 ? { borderBottom: 'none' } : {}}>
+            <div className="settings-icon" style={{ color: 'var(--text-2)' }}>{item.icon}</div>
             <div className="settings-text">
               <div className="settings-label">{item.label}</div>
               <div className="settings-sub">{item.sub}</div>
@@ -324,10 +276,15 @@ export default function Profile() {
         ))}
       </div>
 
-      {/* Logout */}
-      <Button variant="danger" onClick={handleLogout} style={{ marginBottom: 32 }}>
-        Выйти
-      </Button>
+      <Button variant="danger" onClick={handleLogout} style={{ marginBottom: 32 }}>Выйти</Button>
     </div>
+  );
+}
+
+export default function Profile() {
+  return (
+    <ErrorBoundary>
+      <ProfileContent />
+    </ErrorBoundary>
   );
 }

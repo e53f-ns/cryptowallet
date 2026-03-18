@@ -30,92 +30,37 @@ export default function Pay() {
   const [timer, setTimer] = useState(30);
   const [error, setError] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
+  const [qrInput, setQrInput] = useState('');
+  const [scanning, setScanning] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
   const idempotencyKeyRef = useRef(generateId());
   const navigate = useNavigate();
 
-  const [qrInput, setQrInput] = useState('');
-  const [scannerActive, setScannerActive] = useState(false);
-  const [cameraError, setCameraError] = useState('');
-  const [cameraRequested, setCameraRequested] = useState(false);
-  const scannerRef = useRef<any>(null);
-  const scanLockRef = useRef(false);
-  const videoRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (step !== 'scan') {
-      void stopScanner();
-      return;
-    }
-    if (cameraRequested) void startScanner();
-    return () => { void stopScanner(); };
-  }, [step, cameraRequested]);
-
-  useEffect(() => {
-    const onVisibility = () => { if (document.hidden) void stopScanner(); };
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('beforeunload', () => void stopScanner());
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      void stopScanner();
-    };
-  }, []);
-
-  async function startScanner() {
-    if (scannerRef.current) return;
-    setCameraError('');
-    try {
-      const { Html5Qrcode } = await import('html5-qrcode');
-      const scanner = new Html5Qrcode('qr-reader', { verbose: false });
-      scannerRef.current = scanner;
-      const cameras = await Html5Qrcode.getCameras();
-      let cameraId: string | undefined;
-      if (cameras.length > 0) {
-        const back = cameras.find(c =>
-          c.label.toLowerCase().includes('back') ||
-          c.label.toLowerCase().includes('rear') ||
-          c.label.toLowerCase().includes('задн')
+  // ── QR via Telegram native popup ──────────────────────────────────────────
+  function handleScanQr() {
+    const tg = (window as any).Telegram?.WebApp;
+    if (tg?.showScanQrPopup) {
+      setScanning(true);
+      try {
+        tg.showScanQrPopup(
+          { text: 'Сканируйте QR-код СБП' },
+          (qrData: string) => {
+            setScanning(false);
+            if (qrData) {
+              try { tg.closeScanQrPopup?.(); } catch {}
+              try { tg.HapticFeedback?.impactOccurred('medium'); } catch {}
+              handleQrData(qrData);
+            }
+            return true; // close popup after first successful scan
+          }
         );
-        cameraId = back?.id || cameras[cameras.length - 1].id;
+      } catch {
+        setScanning(false);
       }
-      const config = { fps: 10, aspectRatio: 1.0, disableFlip: false };
-      if (cameraId) {
-        await scanner.start(cameraId, config, onScanSuccess, onScanFailure);
-      } else {
-        await scanner.start({ facingMode: 'environment' }, config, onScanSuccess, onScanFailure);
-      }
-      setScannerActive(true);
-    } catch (err: any) {
-      const msg = err.toString();
-      if (msg.includes('NotAllowedError') || msg.includes('Permission')) {
-        setCameraError('Нет доступа к камере. Разрешите доступ в настройках Telegram.');
-      } else if (msg.includes('NotFoundError')) {
-        setCameraError('Камера не найдена на устройстве.');
-      } else if (msg.includes('NotReadableError')) {
-        setCameraError('Камера занята другим приложением.');
-      } else {
-        setCameraError('Не удалось запустить камеру. Используйте ручной ввод.');
-      }
-      setScannerActive(false);
+    } else {
+      // Fallback: focus manual input (browser environment / old Telegram)
+      document.getElementById('qr-manual-input')?.focus();
     }
-  }
-
-  function onScanSuccess(decodedText: string) {
-    if (scanLockRef.current) return;
-    scanLockRef.current = true;
-    try { (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium'); } catch {}
-    stopScanner();
-    handleQrData(decodedText);
-  }
-
-  function onScanFailure(_msg: string) { /* silent */ }
-
-  async function stopScanner() {
-    if (scannerRef.current) {
-      try { await scannerRef.current.stop(); await scannerRef.current.clear(); } catch {}
-      scannerRef.current = null;
-    }
-    setScannerActive(false);
   }
 
   async function handleQrData(qrData: string) {
@@ -133,10 +78,10 @@ export default function Pay() {
 
   async function handleManualSubmit() {
     if (!qrInput.trim()) return;
-    scanLockRef.current = true;
     await handleQrData(qrInput);
   }
 
+  // ── Preview timer ──────────────────────────────────────────────────────────
   useEffect(() => {
     if (step === 'preview' && timer > 0) {
       timerRef.current = setTimeout(() => setTimer(t => t - 1), 1000);
@@ -148,6 +93,7 @@ export default function Pay() {
     }
   }, [step, timer]);
 
+  // ── Payment status SSE ─────────────────────────────────────────────────────
   useEffect(() => {
     if (step !== 'processing' || !preview) return;
     const es = new EventSource(
@@ -220,9 +166,8 @@ export default function Pay() {
     setStep('scan');
     setError('');
     setPin('');
-    setCameraError('');
-    setCameraRequested(false);
-    scanLockRef.current = false;
+    setQrInput('');
+    setScanning(false);
     idempotencyKeyRef.current = generateId();
   }
 
@@ -236,57 +181,57 @@ export default function Pay() {
             <h1 className="page-title">Оплатить по QR</h1>
           </div>
 
-          {/* Camera viewport */}
-          <div className="scanner-wrap">
-            <div id="qr-reader" ref={videoRef} className="qr-reader-container" />
-            <div className="scanner-overlay" aria-hidden="true">
-              <div className="scanner-frame">
-                <div className="scan-line" />
-              </div>
+          {/* Scan button — uses Telegram native QR popup */}
+          <div style={{
+            width: '100%',
+            maxWidth: 320,
+            aspectRatio: '1',
+            borderRadius: 20,
+            background: 'var(--surface)',
+            border: '2px solid rgba(59, 107, 248, 0.35)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 16,
+            marginBottom: 16,
+          }}>
+            <div style={{
+              width: 80,
+              height: 80,
+              borderRadius: 20,
+              background: 'var(--primary-bg)',
+              border: '1px solid var(--primary-border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="3" width="7" height="7" rx="1" />
+                <rect x="3" y="14" width="7" height="7" rx="1" />
+                <path d="M14 14h2M14 17v4M17 14h4M21 17v4M17 17h1" />
+              </svg>
             </div>
-
-            {!cameraRequested && (
-              <div className="scanner-state">
-                <Button onClick={() => setCameraRequested(true)} style={{ marginBottom: 8, width: 'auto', padding: '12px 20px' }}>
-                  Включить камеру
-                </Button>
-                <p style={{ fontSize: 12, color: 'var(--text-2)', textAlign: 'center' }}>
-                  Для совместимости с iOS Telegram
-                </p>
-              </div>
-            )}
-
-            {cameraRequested && !scannerActive && !cameraError && (
-              <div className="scanner-state">
-                <div className="spinner-icon" style={{ fontSize: 40 }}>📷</div>
-                <p>Запуск камеры...</p>
-              </div>
-            )}
-
-            {cameraError && (
-              <div className="scanner-state">
-                <div style={{ fontSize: 40, marginBottom: 12 }}>📵</div>
-                <p style={{ marginBottom: 12, lineHeight: 1.6 }}>{cameraError}</p>
-                <Button size="sm" style={{ width: 'auto', padding: '10px 16px' }} onClick={() => { setCameraError(''); setCameraRequested(true); }}>
-                  Повторить
-                </Button>
-              </div>
-            )}
+            <Button
+              onClick={handleScanQr}
+              style={{ width: 'auto', padding: '14px 28px' }}
+            >
+              {scanning ? 'Открываем...' : 'Сканировать QR'}
+            </Button>
+            <p style={{ fontSize: 12, color: 'var(--text-2)', textAlign: 'center', margin: 0, padding: '0 16px' }}>
+              Нажмите для сканирования QR-кода через Telegram
+            </p>
           </div>
 
-          {scannerActive && (
-            <p style={{ fontSize: 13, color: 'var(--text-2)', margin: '12px 0 20px', textAlign: 'center' }}>
-              Наведите камеру на QR-код кассы
-            </p>
-          )}
-
           {/* Manual fallback */}
-          <div style={{ width: '100%', marginTop: 16 }}>
+          <div style={{ width: '100%', marginTop: 8 }}>
             <p style={{ fontSize: 12, color: 'var(--text-2)', textAlign: 'center', marginBottom: 10 }}>
               или введите данные вручную
             </p>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
+                id="qr-manual-input"
                 className="field-input"
                 style={{ flex: 1 }}
                 value={qrInput}
@@ -294,9 +239,7 @@ export default function Pay() {
                 placeholder="Вставьте содержимое QR"
                 onKeyDown={e => e.key === 'Enter' && handleManualSubmit()}
               />
-              <Button style={{ width: 'auto', padding: '14px 20px' }} onClick={handleManualSubmit}>
-                →
-              </Button>
+              <Button style={{ width: 'auto', padding: '14px 20px' }} onClick={handleManualSubmit}>→</Button>
             </div>
           </div>
         </div>
@@ -338,27 +281,19 @@ export default function Pay() {
             </div>
           </div>
 
-          {/* Timer */}
           <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-full)',
+            display: 'inline-flex', alignItems: 'center', gap: 6,
+            padding: '8px 16px', borderRadius: 'var(--radius-full)',
             background: timer <= 10 ? 'var(--warning-bg)' : 'var(--surface)',
             border: `1px solid ${timer <= 10 ? 'rgba(245,158,11,0.2)' : 'var(--border)'}`,
             color: timer <= 10 ? 'var(--warning)' : 'var(--text-2)',
-            fontSize: 13,
-            fontWeight: 600,
-            marginBottom: 20,
+            fontSize: 13, fontWeight: 600, marginBottom: 20,
           }}>
             ⏱ Курс зафиксирован на {timer} сек
           </div>
 
           <div className="sticky-cta">
-            <Button onClick={() => { setPin(''); setStep('pin'); }} style={{ marginBottom: 8 }}>
-              Оплатить
-            </Button>
+            <Button onClick={() => { setPin(''); setStep('pin'); }} style={{ marginBottom: 8 }}>Оплатить</Button>
             <Button variant="ghost" onClick={() => navigate('/')}>Отмена</Button>
           </div>
         </div>
@@ -425,9 +360,7 @@ export default function Pay() {
           <h2 className="result-title">Ошибка</h2>
           <p className="result-desc" style={{ color: 'var(--error)' }}>{error}</p>
           <div className="sticky-cta">
-            <Button onClick={handleRetry} style={{ marginBottom: 8 }}>
-              Попробовать снова
-            </Button>
+            <Button onClick={handleRetry} style={{ marginBottom: 8 }}>Попробовать снова</Button>
             <Button variant="ghost" onClick={() => navigate('/')}>На главную</Button>
           </div>
         </div>

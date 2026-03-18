@@ -170,6 +170,11 @@ input {
   background: var(--primary-dark);
 }
 
+/* ========== KEYBOARD OPEN STATE ========== */
+body.keyboard-open .bottom-nav {
+  display: none;
+}
+
 /* ========== PAGE ========== */
 .page {
   animation: pageIn 0.25s ease;

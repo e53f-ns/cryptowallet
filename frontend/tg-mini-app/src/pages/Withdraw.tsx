@@ -1,8 +1,31 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useWalletStore } from '../stores/wallet';
 import Button from '../components/Button';
+
+function useKeyboardOpen() {
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const onFocus = useCallback(() => {
+    setKeyboardOpen(true);
+    document.body.classList.add('keyboard-open');
+  }, []);
+
+  const onBlur = useCallback(() => {
+    setKeyboardOpen(false);
+    document.body.classList.remove('keyboard-open');
+  }, []);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      document.body.classList.remove('keyboard-open');
+    };
+  }, []);
+
+  return { keyboardOpen, onFocus, onBlur };
+}
 
 function generateId() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -32,6 +55,7 @@ const NETWORKS = [
 export default function Withdraw() {
   const navigate = useNavigate();
   const { wallets, fetchBalance } = useWalletStore();
+  const { keyboardOpen, onFocus, onBlur } = useKeyboardOpen();
 
   const [step, setStep] = useState<Step>('form');
   const [selectedNetwork, setSelectedNetwork] = useState('TRON_USDT');
@@ -131,7 +155,10 @@ export default function Withdraw() {
     : '';
 
   return (
-    <div className="page" style={{ paddingBottom: 'calc(100px + env(safe-area-inset-bottom, 0px))' }}>
+    <div
+      className="page"
+      style={{ paddingBottom: keyboardOpen ? 'calc(16px + env(safe-area-inset-bottom, 0px))' : 'calc(100px + env(safe-area-inset-bottom, 0px))' }}
+    >
 
       {/* ── FORM ── */}
       {step === 'form' && (
@@ -172,6 +199,8 @@ export default function Withdraw() {
               placeholder={selectedNetwork === 'TRON_USDT' ? 'T...' : 'UQ...'}
               autoComplete="off"
               spellCheck={false}
+              onFocus={onFocus}
+              onBlur={onBlur}
             />
           </div>
 
@@ -187,6 +216,8 @@ export default function Withdraw() {
                 onChange={e => setAmount(e.target.value)}
                 placeholder="0.00"
                 autoFocus
+                onFocus={onFocus}
+                onBlur={onBlur}
               />
               <span className="amount-currency-label">
                 {selectedNetwork === 'TRON_USDT' ? 'USDT' : 'TON'}

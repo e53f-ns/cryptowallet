@@ -1,5 +1,6 @@
 import { Component, useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { useAuth } from '../contexts/AuthContext';
 import Avatar from '../components/Avatar';
 import Badge from '../components/Badge';
 import Button from '../components/Button';
@@ -31,19 +32,6 @@ class ErrorBoundary extends Component<
   }
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-function getTelegramUser() {
-  try {
-    const user = (window as any).Telegram?.WebApp?.initDataUnsafe?.user;
-    if (user) {
-      return {
-        name: [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Пользователь',
-        username: user.username ? `@${user.username}` : '',
-      };
-    }
-  } catch {}
-  return { name: 'Пользователь', username: '' };
-}
 
 interface KycStatus {
   level?: string;
@@ -78,8 +66,11 @@ function kycLabel(status?: string) {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 function ProfileContent() {
-  // Telegram data available synchronously — no blank render
-  const { name, username } = getTelegramUser();
+  const { user: authUser } = useAuth();
+  const name = authUser
+    ? [authUser.firstName, authUser.lastName].filter(Boolean).join(' ') || 'Пользователь'
+    : 'Пользователь';
+  const username = authUser?.username ? `@${authUser.username}` : '';
 
   const [kyc, setKyc]         = useState<KycStatus | null>(null);
   const [referral, setReferral] = useState<ReferralInfo | null>(null);
@@ -122,7 +113,7 @@ function ProfileContent() {
   }
 
   function handleLogout() {
-    try { api.setToken(''); (window as any).Telegram?.WebApp?.close?.(); } catch {}
+    try { api.clearToken(); (window as any).Telegram?.WebApp?.close?.(); } catch {}
   }
 
   const info = kycLabel(kyc?.status);

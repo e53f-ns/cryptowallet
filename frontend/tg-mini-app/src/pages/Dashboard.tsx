@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWalletStore } from '../stores/wallet';
+import { useAuth } from '../contexts/AuthContext';
 import Avatar from '../components/Avatar';
 import TransactionItem from '../components/TransactionItem';
 
@@ -37,20 +38,12 @@ function getGreeting() {
   return 'Добрый вечер';
 }
 
-function getUserName(): string {
-  try {
-    const tg = (window as any).Telegram?.WebApp;
-    const user = tg?.initDataUnsafe?.user;
-    if (user?.first_name) return user.first_name;
-  } catch {}
-  return 'Пользователь';
-}
-
 export default function Dashboard() {
   const { wallets, totalFiat, transactions, loading, fetchBalance, fetchTransactions } = useWalletStore();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [balanceHidden, setBalanceHidden] = useState(false);
-  const userName = getUserName();
+  const userName = user?.firstName || 'Пользователь';
 
   // Compute total USDT balance from wallets
   const totalUsdt = wallets.reduce((sum, w) => {

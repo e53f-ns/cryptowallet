@@ -1,14 +1,23 @@
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+const TOKEN_KEY = 'rw_access_token';
+const REFRESH_KEY = 'rw_refresh_token';
 
 class ApiClient {
-  private token: string | null = null;
+  private token: string | null = localStorage.getItem(TOKEN_KEY);
 
   setToken(token: string) {
     this.token = token;
+    localStorage.setItem(TOKEN_KEY, token);
   }
 
   getToken(): string | null {
     return this.token;
+  }
+
+  clearToken() {
+    this.token = null;
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_KEY);
   }
 
   async request(path: string, options: RequestInit = {}): Promise<any> {
@@ -26,11 +35,26 @@ class ApiClient {
       headers,
     });
 
-    if (!response.ok) {
-      if (response.status === 401) {
-        this.token = null;
-        try { await this.authTelegram(); } catch {}
+    if (response.status === 401) {
+      // Try to refresh
+      const refreshed = await this.tryRefresh();
+      if (refreshed) {
+        // Retry original request with new token
+        headers['Authorization'] = `Bearer ${this.token}`;
+        const retry = await fetch(`${API_BASE}${path}`, { ...options, headers });
+        if (!retry.ok) {
+          const err = await retry.json().catch(() => ({}));
+          throw new Error(err.message || `HTTP ${retry.status}`);
+        }
+        return retry.json();
       }
+      // Refresh failed — re-auth with Telegram
+      try { await this.authTelegram(); } catch {}
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.message || 'Unauthorized');
+    }
+
+    if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       throw new Error(error.message || `HTTP ${response.status}`);
     }
@@ -50,20 +74,53 @@ class ApiClient {
     });
   }
 
+  private async tryRefresh(): Promise<boolean> {
+    const refreshToken = localStorage.getItem(REFRESH_KEY);
+    if (!refreshToken) return false;
+    try {
+      const res = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (data.accessToken) {
+        this.setToken(data.accessToken);
+        if (data.refreshToken) localStorage.setItem(REFRESH_KEY, data.refreshToken);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Authenticate via Telegram initData
    */
-  async authTelegram(): Promise<{ token: string; user: any; isNew: boolean }> {
+  async authTelegram(): Promise<{ accessToken: string; refreshToken: string; user: any; isNew: boolean }> {
     const tg = (window as any).Telegram?.WebApp;
-    if (!tg?.initData) {
-      throw new Error('Telegram WebApp not available');
-    }
+    const initData = tg?.initData || '';
 
-    const result = await this.post('/auth/telegram', {
-      initData: tg.initData,
+    const res = await fetch(`${API_BASE}/auth/telegram`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData }),
     });
 
-    this.token = result.accessToken;
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || `Auth failed: HTTP ${res.status}`);
+    }
+
+    const result = await res.json();
+
+    if (result.accessToken) {
+      this.setToken(result.accessToken);
+      if (result.refreshToken) localStorage.setItem(REFRESH_KEY, result.refreshToken);
+    }
+
     return result;
   }
 }

@@ -6,12 +6,17 @@ import History from './pages/History';
 import Pay from './pages/Pay';
 import Withdraw from './pages/Withdraw';
 import Profile from './pages/Profile';
+import Kyc from './pages/Kyc';
+import Referral from './pages/Referral';
+import Onboarding from './pages/Onboarding';
 import Layout from './components/Layout';
+import ToastContainer from './components/ToastContainer';
 import { api } from './api/client';
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -23,6 +28,8 @@ export default function App() {
       } catch (e: any) {
         setAuthError(e?.message || 'Auth failed');
       } finally {
+        const onboardingDone = localStorage.getItem('rw_onboarding_done');
+        if (!onboardingDone) setShowOnboarding(true);
         setAuthReady(true);
       }
     })();
@@ -44,17 +51,31 @@ export default function App() {
     );
   }
 
+  if (showOnboarding) {
+    return (
+      <>
+        <Onboarding onComplete={() => setShowOnboarding(false)} />
+        <ToastContainer />
+      </>
+    );
+  }
+
   return (
-    <Layout>
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/deposit" element={<Deposit />} />
-        <Route path="/deposit/:network" element={<Deposit />} />
-        <Route path="/history" element={<History />} />
-        <Route path="/pay" element={<Pay />} />
-        <Route path="/withdraw" element={<Withdraw />} />
-        <Route path="/profile" element={<Profile />} />
-      </Routes>
-    </Layout>
+    <>
+      <Layout>
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/deposit" element={<Deposit />} />
+          <Route path="/deposit/:network" element={<Deposit />} />
+          <Route path="/history" element={<History />} />
+          <Route path="/pay" element={<Pay />} />
+          <Route path="/withdraw" element={<Withdraw />} />
+          <Route path="/profile" element={<Profile />} />
+          <Route path="/kyc" element={<Kyc />} />
+          <Route path="/referral" element={<Referral />} />
+        </Routes>
+      </Layout>
+      <ToastContainer />
+    </>
   );
 }

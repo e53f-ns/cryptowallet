@@ -15,6 +15,10 @@
  * - Worker crash after fiat before confirm → reconcile job catches it
  * - Redis down → reject new operations (fail-safe)
  * - DB down → crash, systemd restarts, retry on reconnect
+ *
+ * NOTE: P2C payments (PAYMENT_QR type) are handled by p2c-worker.ts
+ * which reads from 'payment.created' queue.
+ * This worker handles bank outbound payouts (WITHDRAWAL_SBP, WITHDRAWAL_CARD).
  */
 
 import { PrismaClient } from '@prisma/client';

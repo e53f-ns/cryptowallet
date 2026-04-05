@@ -238,3 +238,75 @@ model ExchangeRate {
   @@unique([pair, source])
   @@index([pair])
 }
+
+// ==================== P2C SETTLEMENT ====================
+
+model Counterparty {
+  id            String   @id @default(uuid())
+  telegramId    String   @unique
+  name          String
+  isActive      Boolean  @default(true)
+  dailyLimitRub Decimal  @default(50000)  @db.Decimal(20, 2)
+  usedTodayRub  Decimal  @default(0)      @db.Decimal(20, 2)
+  dailyResetAt  DateTime @default(now())
+  balanceUsdt   Decimal  @default(0)      @db.Decimal(20, 8)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  paymentOrders PaymentOrder[]
+  tasks         CounterpartyTask[]
+
+  @@index([isActive])
+}
+
+model PaymentOrder {
+  id             String             @id @default(uuid())
+  transactionId  String             @unique
+  counterpartyId String?
+  sbpRecipient   String
+  matchAttempts  Int                @default(0)
+  status         PaymentOrderStatus @default(PENDING)
+  expiresAt      DateTime
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  counterparty   Counterparty?      @relation(fields: [counterpartyId], references: [id])
+  tasks          CounterpartyTask[]
+
+  @@index([status])
+  @@index([transactionId])
+}
+
+model CounterpartyTask {
+  id             String                @id @default(uuid())
+  orderId        String
+  counterpartyId String
+  status         CounterpartyTaskStatus @default(NEW)
+  sentAt         DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime              @default(now())
+
+  order        PaymentOrder @relation(fields: [orderId],        references: [id])
+  counterparty Counterparty @relation(fields: [counterpartyId], references: [id])
+
+  @@index([orderId])
+  @@index([counterpartyId])
+  @@index([status, sentAt])
+}
+
+enum PaymentOrderStatus {
+  PENDING
+  MATCHED
+  PAID
+  CONFIRMED
+  FAILED
+  EXPIRED
+}
+
+enum CounterpartyTaskStatus {
+  NEW
+  SENT
+  ACKNOWLEDGED
+  COMPLETED
+  FAILED
+}

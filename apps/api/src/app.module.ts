@@ -9,8 +9,9 @@ import { VaultModule } from './vault/vault.module';
 import { SettlementModule } from './settlement/settlement.module';
 import { AdminModule } from './admin/admin.module';
 import { HealthModule } from './health/health.module';
+import { P2cModule } from './p2c/p2c.module';
 
 @Module({
-  imports: [VaultModule, AuthModule, WalletModule, PaymentModule, KycModule, WithdrawalModule, ReferralModule, SettlementModule, AdminModule, HealthModule],
+  imports: [VaultModule, AuthModule, WalletModule, PaymentModule, KycModule, WithdrawalModule, ReferralModule, SettlementModule, AdminModule, HealthModule, P2cModule],
 })
 export class AppModule {}

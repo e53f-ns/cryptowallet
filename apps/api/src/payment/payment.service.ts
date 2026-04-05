@@ -243,8 +243,8 @@ export class PaymentService {
         HOLD_TTL + 300, // keep longer than hold for settlement retries
       );
 
-      // Push to settlement queue
-      await this.redis.lpush('queue:settlement', paymentId);
+      // Push to P2C settlement queue
+      await this.redis.lpush('payment.created', paymentId);
 
       return {
         paymentId,

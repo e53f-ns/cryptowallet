@@ -1,0 +1,312 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USERS ====================
+
+model User {
+  id           String    @id @default(uuid())
+  telegramId   String?   @unique
+  email        String?   @unique
+  pinHash      String?
+  pinSalt      String?
+  pinAttempts  Int       @default(0)
+  pinLockedAt  DateTime?
+  kycStatus       KycStatus @default(NONE)
+  kycLevel        Int       @default(0)
+  kycApplicantId  String?   @unique  // Sumsub applicant ID
+  kycVerifiedAt   DateTime?
+  kycRejectReason String?
+  referralCode    String    @unique @default(cuid())
+  referredBy      String?
+  isBlocked       Boolean   @default(false)
+  metadata        Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  wallets            Wallet[]
+  transactions       Transaction[]
+  sessions           Session[]
+  referrals          Referral[]          @relation("referrer")
+  limits             UserLimit?
+  ledgerEntries      LedgerEntry[]
+  withdrawalMethods  WithdrawalMethod[]
+}
+
+enum KycStatus {
+  NONE
+  PENDING
+  ON_HOLD
+  VERIFIED
+  REJECTED
+  ERROR
+  BASIC
+  FULL
+}
+
+// ==================== WALLETS ====================
+
+model Wallet {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  network   Network
+  address   String   @unique
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  ledgerEntries LedgerEntry[]
+
+  @@unique([userId, network])
+  @@index([address])
+}
+
+enum Network {
+  TRON_USDT
+  TON
+}
+
+// ==================== LEDGER (Source of Truth for balances) ====================
+
+model LedgerEntry {
+  id        String      @id @default(uuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id])
+  walletId  String
+  wallet    Wallet      @relation(fields: [walletId], references: [id])
+  type      LedgerType
+  amount    Decimal     @db.Decimal(20, 8) // always positive
+  balance   Decimal     @db.Decimal(20, 8) // running balance after this entry
+  reference String      @unique            // idempotency key: "deposit:{txHash}", "payment:{id}", "fee:{id}"
+  txHash    String?
+  metadata  Json?
+  createdAt DateTime    @default(now())
+
+  @@index([userId, walletId, createdAt(sort: Desc)])
+  @@index([walletId])
+  @@index([reference])
+}
+
+enum LedgerType {
+  CREDIT
+  DEBIT
+}
+
+// ==================== TRANSACTIONS ====================
+
+model Transaction {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  type         TxType
+  status       TxStatus @default(PENDING)
+  network      Network
+  amount       Decimal  @db.Decimal(20, 8)
+  fiatAmount   Decimal? @db.Decimal(20, 2)
+  fiatCurrency String?  @default("RUB")
+  exchangeRate Decimal? @db.Decimal(20, 4)
+  fee          Decimal? @db.Decimal(20, 8)
+  txHash       String?  @unique
+  recipient    String?
+  qrData       Json?
+  metadata     Json?
+  confirmations Int     @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status])
+  @@index([txHash])
+  @@index([network, status])
+}
+
+enum TxType {
+  DEPOSIT
+  PAYMENT_QR
+  WITHDRAWAL
+  WITHDRAWAL_CARD
+  WITHDRAWAL_SBP
+  REFERRAL_BONUS
+}
+
+enum TxStatus {
+  PENDING
+  PROCESSING
+  RATE_LOCKED
+  DEBIT_RESERVED
+  CONFIRMED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+// ==================== DEPOSIT TRACKING ====================
+
+model DepositWatch {
+  id            String   @id @default(uuid())
+  network       Network
+  address       String
+  userId        String
+  walletId      String
+  lastCheckedAt DateTime @default(now())
+  lastBlockNum  BigInt   @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  @@unique([network, address])
+  @@index([network, isActive])
+}
+
+// ==================== LIMITS ====================
+
+model UserLimit {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id])
+  dailyUsed    Decimal  @default(0) @db.Decimal(20, 2)
+  monthlyUsed  Decimal  @default(0) @db.Decimal(20, 2)
+  dailyReset   DateTime @default(now())
+  monthlyReset DateTime @default(now())
+}
+
+// ==================== SESSIONS ====================
+
+model Session {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  token      String   @unique
+  deviceInfo Json?
+  ip         String?
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+}
+
+// ==================== REFERRALS ====================
+
+model Referral {
+  id         String         @id @default(uuid())
+  referrerId String
+  referrer   User           @relation("referrer", fields: [referrerId], references: [id])
+  refereeId  String         @unique
+  status     ReferralStatus @default(PENDING)
+  bonusPaid  Decimal        @default(0) @db.Decimal(20, 8)
+  createdAt  DateTime       @default(now())
+
+  @@index([referrerId])
+}
+
+enum ReferralStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+}
+
+// ==================== WITHDRAWAL METHODS ====================
+
+model WithdrawalMethod {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  type      String   // CARD, SBP
+  details   String   // card number or phone
+  bankName  String?
+  lastUsed  DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@unique([userId, type, details])
+  @@index([userId])
+}
+
+// ==================== EXCHANGE RATES ====================
+
+model ExchangeRate {
+  id        String   @id @default(uuid())
+  pair      String
+  rate      Decimal  @db.Decimal(20, 4)
+  source    String
+  updatedAt DateTime @default(now())
+
+  @@unique([pair, source])
+  @@index([pair])
+}
+
+// ==================== P2C SETTLEMENT ====================
+
+model Counterparty {
+  id            String   @id @default(uuid())
+  telegramId    String   @unique
+  name          String
+  isActive      Boolean  @default(true)
+  dailyLimitRub Decimal  @default(50000)  @db.Decimal(20, 2)
+  usedTodayRub  Decimal  @default(0)      @db.Decimal(20, 2)
+  dailyResetAt  DateTime @default(now())
+  balanceUsdt   Decimal  @default(0)      @db.Decimal(20, 8)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  paymentOrders PaymentOrder[]
+  tasks         CounterpartyTask[]
+
+  @@index([isActive])
+}
+
+model PaymentOrder {
+  id             String             @id @default(uuid())
+  transactionId  String             @unique
+  counterpartyId String?
+  sbpRecipient   String
+  matchAttempts  Int                @default(0)
+  status         PaymentOrderStatus @default(PENDING)
+  expiresAt      DateTime
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  counterparty   Counterparty?      @relation(fields: [counterpartyId], references: [id])
+  tasks          CounterpartyTask[]
+
+  @@index([status])
+  @@index([transactionId])
+}
+
+model CounterpartyTask {
+  id             String                @id @default(uuid())
+  orderId        String
+  counterpartyId String
+  status         CounterpartyTaskStatus @default(NEW)
+  sentAt         DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime              @default(now())
+
+  order        PaymentOrder @relation(fields: [orderId],        references: [id])
+  counterparty Counterparty @relation(fields: [counterpartyId], references: [id])
+
+  @@index([orderId])
+  @@index([counterpartyId])
+  @@index([status, sentAt])
+}
+
+enum PaymentOrderStatus {
+  PENDING
+  MATCHED
+  PAID
+  CONFIRMED
+  FAILED
+  EXPIRED
+}
+
+enum CounterpartyTaskStatus {
+  NEW
+  SENT
+  ACKNOWLEDGED
+  COMPLETED
+  FAILED
+}

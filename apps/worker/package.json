@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "postinstall": "prisma generate",
     "build": "tsc",
     "start:p2c": "node dist/p2c-worker.js"
   },
@@ -12,6 +13,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "prisma": "^5.22.0",
     "typescript": "^5.4.0"
   }
 }

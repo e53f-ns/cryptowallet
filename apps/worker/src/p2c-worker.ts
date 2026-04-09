@@ -288,6 +288,19 @@ async function checkTimeouts() {
 
 async function main() {
   log('💳 P2C Worker started');
+
+  if (!process.env.REDIS_URL) {
+    console.error('[P2C] REDIS_URL is not set — cannot connect to queue. Exiting.');
+    process.exit(1);
+  }
+  if (!process.env.DATABASE_URL) {
+    console.error('[P2C] DATABASE_URL is not set — cannot connect to database. Exiting.');
+    process.exit(1);
+  }
+  if (!TG_BOT_TOKEN) {
+    log('WARNING: TELEGRAM_BOT_TOKEN is not set — Telegram notifications will be skipped');
+  }
+
   log(`Config: timeout=${COUNTERPARTY_TIMEOUT_MS}ms, maxAttempts=${MAX_MATCH_ATTEMPTS}, commission=${SETTLEMENT_COMMISSION}%`);
 
   // Timeout checker every 10s

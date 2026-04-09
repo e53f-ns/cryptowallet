@@ -6,7 +6,8 @@
     "dev": "nest start --watch",
     "build": "nest build",
     "start": "node dist/main",
-    "lint": "eslint src/"
+    "lint": "eslint src/",
+    "seed:dev": "npx tsx prisma/seed-dev.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.3.0",

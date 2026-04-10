@@ -9,15 +9,20 @@ async function main() {
   // 1. Dev user (matches dev-login telegramId)
   const devUser = await prisma.user.upsert({
     where: { telegramId: '00000000' },
-    update: {},
+    update: {
+      kycStatus: 'VERIFIED',
+      kycLevel: 2,
+    },
     create: {
       telegramId: '00000000',
       referralCode: 'DEVUSER00',
+      kycStatus: 'VERIFIED',
+      kycLevel: 2,
     },
   });
-  console.log(`✅ Dev user: ${devUser.id}`);
+  console.log(`✅ Dev user: ${devUser.id} (KYC level ${devUser.kycLevel}, status ${devUser.kycStatus})`);
 
-  // Ensure UserLimit exists
+  // Ensure UserLimit exists (limits driven by kycLevel=2 → 300000 RUB per-transaction)
   await prisma.userLimit.upsert({
     where: { userId: devUser.id },
     update: {},
@@ -27,6 +32,7 @@ async function main() {
       monthlyReset: new Date(),
     },
   });
+  console.log('✅ UserLimit: KYC level 2 → 300,000 RUB per-transaction, 1,000,000 RUB/day, 10,000,000 RUB/month');
 
   // 2. Wallets for dev user
   const tronWallet = await prisma.wallet.upsert({

@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useWalletStore } from '../stores/wallet';
 import Button from '../components/Button';
+import PinPad from '../components/PinPad';
+import { toast } from '../stores/toast';
 
 function useKeyboardOpen() {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -17,7 +19,6 @@ function useKeyboardOpen() {
     document.body.classList.remove('keyboard-open');
   }, []);
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       document.body.classList.remove('keyboard-open');
@@ -62,14 +63,13 @@ export default function Withdraw() {
   const [address, setAddress] = useState('');
   const [amount, setAmount] = useState('');
   const [preview, setPreview] = useState<any>(null);
-  const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [timer, setTimer] = useState(30);
   const idempotencyKey = useRef(generateId());
 
-  const currentNet = NETWORKS.find(n => n.id === selectedNetwork)!;
-
-  const availableBalance = wallets.find(w => w.network === selectedNetwork)?.balance || '0';
+  const currentNet = NETWORKS.find((n) => n.id === selectedNetwork)!;
+  const availableBalance = wallets.find((w) => w.network === selectedNetwork)?.balance || '0';
+  const tokenLabel = selectedNetwork === 'TRON_USDT' ? 'USDT' : 'TON';
 
   useEffect(() => {
     fetchBalance();
@@ -77,10 +77,11 @@ export default function Withdraw() {
 
   useEffect(() => {
     if (step === 'preview' && timer > 0) {
-      const t = setTimeout(() => setTimer(t => t - 1), 1000);
+      const t = setTimeout(() => setTimer((t) => t - 1), 1000);
       return () => clearTimeout(t);
     }
     if (step === 'preview' && timer === 0) {
+      toast.warning('Курс истёк. Начните заново.');
       setError('Курс истёк. Начните заново.');
       setStep('error');
     }
@@ -88,9 +89,9 @@ export default function Withdraw() {
 
   async function handlePreview() {
     const amt = parseFloat(amount);
-    if (!amt || amt <= 0) { setError('Введите сумму'); return; }
-    if (!address.trim()) { setError('Введите адрес кошелька'); return; }
-    if (amt > parseFloat(availableBalance)) { setError('Недостаточно средств'); return; }
+    if (!amt || amt <= 0) { toast.error('Введите сумму'); return; }
+    if (!address.trim()) { toast.error('Введите адрес кошелька'); return; }
+    if (amt > parseFloat(availableBalance)) { toast.error('Недостаточно средств'); return; }
 
     setError('');
     try {
@@ -103,24 +104,31 @@ export default function Withdraw() {
       setTimer(data.expiresIn || 60);
       setStep('preview');
     } catch (err: any) {
-      setError(err.message || 'Ошибка создания вывода');
+      const msg = err.message || 'Ошибка создания вывода';
+      toast.error(msg);
+      setError(msg);
       setStep('error');
     }
   }
 
-  async function handleConfirm() {
-    if (!preview || pin.length < 4) return;
+  async function handlePinSuccess(pin: string) {
+    if (!preview) return;
     setStep('processing');
     try {
       await api.post('/withdrawal/confirm', { withdrawalId: preview.withdrawalId, pin }, {
         headers: { 'Idempotency-Key': idempotencyKey.current },
       });
       for (let i = 0; i < 60; i++) {
-        await new Promise(r => setTimeout(r, 2000));
+        await new Promise((r) => setTimeout(r, 2000));
         try {
           const st = await api.get(`/withdrawal/${preview.withdrawalId}/status`);
-          if (st.status === 'COMPLETED') { setStep('success'); return; }
+          if (st.status === 'COMPLETED') {
+            setStep('success');
+            try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success'); } catch {}
+            return;
+          }
           if (['FAILED', 'CANCELLED'].includes(st.status)) {
+            toast.error('Вывод не удался');
             setError('Вывод не удался');
             setStep('error');
             return;
@@ -129,27 +137,19 @@ export default function Withdraw() {
       }
       setStep('success');
     } catch (err: any) {
-      setError(err.message);
+      const msg = err.message || 'Ошибка подтверждения';
+      toast.error(msg);
+      setError(msg);
       setStep('error');
     }
-  }
-
-  function handlePinDigit(d: string) {
-    if (pin.length >= 4) return;
-    const newPin = pin + d;
-    setPin(newPin);
-    try { (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred('light'); } catch {}
-    if (newPin.length === 4) setTimeout(handleConfirm, 200);
   }
 
   function reset() {
     setStep('form');
     setError('');
-    setPin('');
     idempotencyKey.current = generateId();
   }
 
-  const netFee = preview?.fee ?? currentNet.fee;
   const netTotal = preview
     ? (parseFloat(preview.cryptoAmount || amount) - parseFloat(preview.fee || '0')).toFixed(4)
     : '';
@@ -171,7 +171,7 @@ export default function Withdraw() {
           <div style={{ marginBottom: 20 }}>
             <p className="field-label" style={{ marginBottom: 10 }}>Выберите сеть</p>
             <div className="network-tabs">
-              {NETWORKS.map(net => (
+              {NETWORKS.map((net) => (
                 <button
                   key={net.id}
                   className={`network-card ${selectedNetwork === net.id ? 'active' : ''}`}
@@ -195,7 +195,7 @@ export default function Withdraw() {
             <input
               className="field-input"
               value={address}
-              onChange={e => setAddress(e.target.value)}
+              onChange={(e) => setAddress(e.target.value)}
               placeholder={selectedNetwork === 'TRON_USDT' ? 'T...' : 'UQ...'}
               autoComplete="off"
               spellCheck={false}
@@ -213,23 +213,19 @@ export default function Withdraw() {
                 className="amount-input"
                 style={{ width: 160 }}
                 value={amount}
-                onChange={e => setAmount(e.target.value)}
+                onChange={(e) => setAmount(e.target.value)}
                 placeholder="0.00"
-                autoFocus
                 onFocus={onFocus}
                 onBlur={onBlur}
               />
-              <span className="amount-currency-label">
-                {selectedNetwork === 'TRON_USDT' ? 'USDT' : 'TON'}
-              </span>
+              <span className="amount-currency-label">{tokenLabel}</span>
             </div>
             <p className="amount-sub">
-              Доступно: {parseFloat(availableBalance).toFixed(4)} {selectedNetwork === 'TRON_USDT' ? 'USDT' : 'TON'}
+              Доступно: {parseFloat(availableBalance).toFixed(4)} {tokenLabel}
             </p>
 
-            {/* Presets */}
             <div className="preset-row">
-              {['10', '50', '100', '500'].map(v => (
+              {['10', '50', '100', '500'].map((v) => (
                 <button key={v} className="preset-btn" onClick={() => setAmount(v)}>
                   {v}
                 </button>
@@ -248,17 +244,13 @@ export default function Withdraw() {
             <div className="card card-sm" style={{ marginBottom: 16 }}>
               <div className="info-row">
                 <span className="info-label">Сумма</span>
-                <span className="info-value">{amount} {selectedNetwork === 'TRON_USDT' ? 'USDT' : 'TON'}</span>
+                <span className="info-value">{amount} {tokenLabel}</span>
               </div>
               <div className="info-row">
                 <span className="info-label">Комиссия сети</span>
                 <span className="info-value">{currentNet.fee}</span>
               </div>
             </div>
-          )}
-
-          {error && (
-            <p style={{ fontSize: 13, color: 'var(--error)', marginBottom: 12, lineHeight: 1.6 }}>{error}</p>
           )}
 
           <div className="sticky-cta">
@@ -289,7 +281,7 @@ export default function Withdraw() {
               → {address}
             </div>
             <div className="preview-amount" style={{ marginBottom: 12 }}>
-              {preview.cryptoAmount || amount} {selectedNetwork === 'TRON_USDT' ? 'USDT' : 'TON'}
+              {preview.cryptoAmount || amount} {tokenLabel}
             </div>
             <div className="preview-divider" />
             <div className="info-row">
@@ -299,29 +291,17 @@ export default function Withdraw() {
             <div className="info-row" style={{ borderBottom: 'none' }}>
               <span style={{ fontWeight: 700 }}>Итого к получению</span>
               <span style={{ fontWeight: 700, color: 'var(--success)' }}>
-                {netTotal} {selectedNetwork === 'TRON_USDT' ? 'USDT' : 'TON'}
+                {netTotal} {tokenLabel}
               </span>
             </div>
           </div>
 
-          <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-full)',
-            background: timer <= 10 ? 'var(--warning-bg)' : 'var(--surface)',
-            border: `1px solid ${timer <= 10 ? 'rgba(245,158,11,0.2)' : 'var(--border)'}`,
-            color: timer <= 10 ? 'var(--warning)' : 'var(--text-2)',
-            fontSize: 13,
-            fontWeight: 600,
-            marginBottom: 20,
-          }}>
+          <div className={`timer-pill ${timer <= 10 ? 'warning' : ''}`}>
             ⏱ Курс зафиксирован на {timer} сек
           </div>
 
           <div className="sticky-cta">
-            <Button onClick={() => { setPin(''); setStep('pin'); }} style={{ marginBottom: 8 }}>
+            <Button onClick={() => setStep('pin')} style={{ marginBottom: 8 }}>
               Подтвердить вывод
             </Button>
             <Button variant="ghost" onClick={() => navigate('/')}>Отмена</Button>
@@ -329,41 +309,22 @@ export default function Withdraw() {
         </div>
       )}
 
-      {/* ── PIN ── */}
-      {step === 'pin' && (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 24, textAlign: 'center' }}>
-          <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Введите PIN</h2>
-          <p style={{ fontSize: 14, color: 'var(--text-2)', marginBottom: 0 }}>
-            Вывод {preview?.cryptoAmount || amount} {selectedNetwork === 'TRON_USDT' ? 'USDT' : 'TON'}
-          </p>
-          <div className="pin-dots">
-            {[0, 1, 2, 3].map(i => (
-              <div key={i} className={`pin-dot ${pin.length > i ? 'filled' : ''}`} />
-            ))}
-          </div>
-          <div className="pin-pad">
-            {['1','2','3','4','5','6','7','8','9','','0','⌫'].map((key, i) => (
-              <button
-                key={i}
-                className="pin-key"
-                disabled={!key}
-                onClick={() => {
-                  if (key === '⌫') setPin(p => p.slice(0, -1));
-                  else if (key) handlePinDigit(key);
-                }}
-              >
-                {key}
-              </button>
-            ))}
-          </div>
-        </div>
+      {/* ── PIN (via reusable PinPad) ── */}
+      {step === 'pin' && preview && (
+        <PinPad
+          mode="verify"
+          title="Введите PIN"
+          subtitle={`Вывод ${preview.cryptoAmount || amount} ${tokenLabel}`}
+          onSuccess={handlePinSuccess}
+          onCancel={() => setStep('preview')}
+        />
       )}
 
       {/* ── PROCESSING ── */}
       {step === 'processing' && (
         <div className="result-screen">
           <div className="spinner-icon">💸</div>
-          <h2 className="result-title">Отправляем...</h2>
+          <h2 className="result-title">Отправляем…</h2>
           <p className="result-desc">Транзакция обрабатывается в сети {currentNet.name}</p>
         </div>
       )}
@@ -371,10 +332,10 @@ export default function Withdraw() {
       {/* ── SUCCESS ── */}
       {step === 'success' && (
         <div className="result-screen">
-          <div className="result-icon">✅</div>
+          <div className="result-icon success">✓</div>
           <h2 className="result-title">Вывод отправлен!</h2>
           <p style={{ fontSize: 28, fontWeight: 800, margin: '4px 0 8px', letterSpacing: -1 }}>
-            {preview?.cryptoAmount || amount} {selectedNetwork === 'TRON_USDT' ? 'USDT' : 'TON'}
+            {preview?.cryptoAmount || amount} {tokenLabel}
           </p>
           <p className="result-desc" style={{ wordBreak: 'break-all' }}>{address}</p>
           <div className="sticky-cta">
@@ -386,7 +347,7 @@ export default function Withdraw() {
       {/* ── ERROR ── */}
       {step === 'error' && (
         <div className="result-screen">
-          <div className="result-icon">❌</div>
+          <div className="result-icon error">!</div>
           <h2 className="result-title">Ошибка</h2>
           <p className="result-desc" style={{ color: 'var(--error)' }}>{error}</p>
           <div className="sticky-cta">

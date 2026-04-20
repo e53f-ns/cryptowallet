@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useWalletStore } from '../stores/wallet';
+import { toast } from '../stores/toast';
 import Button from '../components/Button';
 
 const NETWORKS = [
@@ -77,6 +78,7 @@ export default function Deposit() {
     }
     setCopied(true);
     haptic('success');
+    toast.success('Адрес скопирован');
     setTimeout(() => setCopied(false), 2000);
   }
 

@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import Button from '../components/Button';
+import PinPad from '../components/PinPad';
+import { toast } from '../stores/toast';
 
 function generateId() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -38,7 +40,6 @@ export default function Pay() {
   const { onFocus, onBlur } = useKeyboardOpen();
   const [step, setStep] = useState<PayStep>('scan');
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [pin, setPin] = useState('');
   const [timer, setTimer] = useState(30);
   const [error, setError] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
@@ -63,14 +64,13 @@ export default function Pay() {
               try { tg.HapticFeedback?.impactOccurred('medium'); } catch {}
               handleQrData(qrData);
             }
-            return true; // close popup after first successful scan
+            return true;
           }
         );
       } catch {
         setScanning(false);
       }
     } else {
-      // Fallback: focus manual input (browser environment / old Telegram)
       document.getElementById('qr-manual-input')?.focus();
     }
   }
@@ -80,26 +80,32 @@ export default function Pay() {
     try {
       const data = await api.post('/payment/preview', { qrData, payNetwork: 'TRON_USDT' });
       setPreview(data);
-      setTimer(data.expiresIn);
+      setTimer(data.expiresIn || 30);
       setStep('preview');
     } catch (err: any) {
-      setError(err.message || 'Не удалось обработать QR-код');
+      const msg = err.message || 'Не удалось обработать QR-код';
+      toast.error(msg);
+      setError(msg);
       setStep('error');
     }
   }
 
   async function handleManualSubmit() {
-    if (!qrInput.trim()) return;
+    if (!qrInput.trim()) {
+      toast.warning('Вставьте содержимое QR-кода');
+      return;
+    }
     await handleQrData(qrInput);
   }
 
   // ── Preview timer ──────────────────────────────────────────────────────────
   useEffect(() => {
     if (step === 'preview' && timer > 0) {
-      timerRef.current = setTimeout(() => setTimer(t => t - 1), 1000);
+      timerRef.current = setTimeout(() => setTimer((t) => t - 1), 1000);
       return () => clearTimeout(timerRef.current);
     }
     if (step === 'preview' && timer === 0) {
+      toast.warning('Курс истёк. Пересканируйте QR.');
       setError('Курс истёк. Пересканируйте QR.');
       setStep('error');
     }
@@ -120,7 +126,9 @@ export default function Pay() {
           try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success'); } catch {}
           es.close();
         } else if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(data.status)) {
-          setError(data.failureReason || 'Платёж не прошёл');
+          const msg = data.failureReason || 'Платёж не прошёл';
+          setError(msg);
+          toast.error(msg);
           try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('error'); } catch {}
           setStep('error');
           es.close();
@@ -138,46 +146,39 @@ export default function Pay() {
         setPaymentStatus(s.status);
         if (s.status === 'COMPLETED') { setStep('success'); return; }
         if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(s.status)) {
-          setError(s.failureReason || 'Платёж не прошёл');
+          const msg = s.failureReason || 'Платёж не прошёл';
+          setError(msg);
+          toast.error(msg);
           setStep('error');
           return;
         }
       } catch {}
-      await new Promise(r => setTimeout(r, 1000));
+      await new Promise((r) => setTimeout(r, 1000));
     }
-    setError('Превышено время ожидания');
+    const msg = 'Превышено время ожидания';
+    setError(msg);
+    toast.error(msg);
     setStep('error');
   }
 
-  const handleConfirm = useCallback(async () => {
-    if (!preview || pin.length < 4) return;
+  async function handlePinSuccess(pin: string) {
+    if (!preview) return;
     setStep('processing');
     try {
       await api.post('/payment/confirm', { paymentId: preview.paymentId, pin }, {
         headers: { 'Idempotency-Key': idempotencyKeyRef.current },
       });
     } catch (err: any) {
-      setError(err.message);
+      const msg = err.message || 'Ошибка подтверждения';
+      setError(msg);
+      toast.error(msg);
       setStep('error');
     }
-  }, [preview, pin]);
-
-  function handlePinDigit(digit: string) {
-    if (pin.length >= 6) return;
-    const newPin = pin + digit;
-    setPin(newPin);
-    try { (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred('light'); } catch {}
-    if (newPin.length >= 4) setTimeout(() => setStep('processing'), 200);
   }
-
-  useEffect(() => {
-    if (step === 'processing' && pin.length >= 4 && preview) handleConfirm();
-  }, [step]);
 
   function handleRetry() {
     setStep('scan');
     setError('');
-    setPin('');
     setQrInput('');
     setScanning(false);
     idempotencyKeyRef.current = generateId();
@@ -193,31 +194,8 @@ export default function Pay() {
             <h1 className="page-title">Оплатить по QR</h1>
           </div>
 
-          {/* Scan button — uses Telegram native QR popup */}
-          <div style={{
-            width: '100%',
-            maxWidth: 320,
-            aspectRatio: '1',
-            borderRadius: 20,
-            background: 'var(--surface)',
-            border: '2px solid rgba(59, 107, 248, 0.35)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 16,
-            marginBottom: 16,
-          }}>
-            <div style={{
-              width: 80,
-              height: 80,
-              borderRadius: 20,
-              background: 'var(--primary-bg)',
-              border: '1px solid var(--primary-border)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}>
+          <div className="scan-hero">
+            <div className="scan-icon-wrap">
               <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="3" y="3" width="7" height="7" rx="1" />
                 <rect x="14" y="3" width="7" height="7" rx="1" />
@@ -229,9 +207,9 @@ export default function Pay() {
               onClick={handleScanQr}
               style={{ width: 'auto', padding: '14px 28px' }}
             >
-              {scanning ? 'Открываем...' : 'Сканировать QR'}
+              {scanning ? 'Открываем…' : 'Сканировать QR'}
             </Button>
-            <p style={{ fontSize: 12, color: 'var(--text-2)', textAlign: 'center', margin: 0, padding: '0 16px' }}>
+            <p className="scan-hint">
               Нажмите для сканирования QR-кода через Telegram
             </p>
           </div>
@@ -247,9 +225,9 @@ export default function Pay() {
                 className="field-input"
                 style={{ flex: 1 }}
                 value={qrInput}
-                onChange={e => setQrInput(e.target.value)}
+                onChange={(e) => setQrInput(e.target.value)}
                 placeholder="Вставьте содержимое QR"
-                onKeyDown={e => e.key === 'Enter' && handleManualSubmit()}
+                onKeyDown={(e) => e.key === 'Enter' && handleManualSubmit()}
                 onFocus={onFocus}
                 onBlur={onBlur}
               />
@@ -295,59 +273,33 @@ export default function Pay() {
             </div>
           </div>
 
-          <div style={{
-            display: 'inline-flex', alignItems: 'center', gap: 6,
-            padding: '8px 16px', borderRadius: 'var(--radius-full)',
-            background: timer <= 10 ? 'var(--warning-bg)' : 'var(--surface)',
-            border: `1px solid ${timer <= 10 ? 'rgba(245,158,11,0.2)' : 'var(--border)'}`,
-            color: timer <= 10 ? 'var(--warning)' : 'var(--text-2)',
-            fontSize: 13, fontWeight: 600, marginBottom: 20,
-          }}>
+          <div className={`timer-pill ${timer <= 10 ? 'warning' : ''}`}>
             ⏱ Курс зафиксирован на {timer} сек
           </div>
 
           <div className="sticky-cta">
-            <Button onClick={() => { setPin(''); setStep('pin'); }} style={{ marginBottom: 8 }}>Оплатить</Button>
+            <Button onClick={() => setStep('pin')} style={{ marginBottom: 8 }}>Оплатить</Button>
             <Button variant="ghost" onClick={() => navigate('/')}>Отмена</Button>
           </div>
         </div>
       )}
 
-      {/* ── PIN ── */}
-      {step === 'pin' && (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 24, textAlign: 'center' }}>
-          <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Введите PIN</h2>
-          <p style={{ fontSize: 14, color: 'var(--text-2)', marginBottom: 0 }}>
-            {preview?.fiatAmount?.toLocaleString('ru-RU')} ₽ → {preview?.recipient}
-          </p>
-          <div className="pin-dots">
-            {[0, 1, 2, 3].map(i => (
-              <div key={i} className={`pin-dot ${pin.length > i ? 'filled' : ''}`} />
-            ))}
-          </div>
-          <div className="pin-pad">
-            {['1','2','3','4','5','6','7','8','9','','0','⌫'].map((key, i) => (
-              <button
-                key={i}
-                className="pin-key"
-                disabled={!key}
-                onClick={() => {
-                  if (key === '⌫') setPin(p => p.slice(0, -1));
-                  else if (key) handlePinDigit(key);
-                }}
-              >
-                {key}
-              </button>
-            ))}
-          </div>
-        </div>
+      {/* ── PIN (via reusable PinPad) ── */}
+      {step === 'pin' && preview && (
+        <PinPad
+          mode="verify"
+          title="Введите PIN"
+          subtitle={`${preview.fiatAmount.toLocaleString('ru-RU')} ₽ → ${preview.recipient}`}
+          onSuccess={handlePinSuccess}
+          onCancel={() => setStep('preview')}
+        />
       )}
 
       {/* ── PROCESSING ── */}
       {step === 'processing' && (
         <div className="result-screen">
           <div className="spinner-icon">⏳</div>
-          <h2 className="result-title">Обработка...</h2>
+          <h2 className="result-title">Обработка…</h2>
           <p className="result-desc">{paymentStatus || 'Подключаемся к платёжной системе'}</p>
         </div>
       )}
@@ -355,7 +307,7 @@ export default function Pay() {
       {/* ── SUCCESS ── */}
       {step === 'success' && preview && (
         <div className="result-screen">
-          <div className="result-icon">✅</div>
+          <div className="result-icon success">✓</div>
           <h2 className="result-title">Оплата прошла!</h2>
           <p style={{ fontSize: 32, fontWeight: 800, letterSpacing: -1, margin: '4px 0 8px' }}>
             {preview.fiatAmount.toLocaleString('ru-RU')} {preview.fiatCurrency}
@@ -370,7 +322,7 @@ export default function Pay() {
       {/* ── ERROR ── */}
       {step === 'error' && (
         <div className="result-screen">
-          <div className="result-icon">❌</div>
+          <div className="result-icon error">!</div>
           <h2 className="result-title">Ошибка</h2>
           <p className="result-desc" style={{ color: 'var(--error)' }}>{error}</p>
           <div className="sticky-cta">

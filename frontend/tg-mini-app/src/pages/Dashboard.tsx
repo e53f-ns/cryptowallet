@@ -135,7 +135,9 @@ export default function Dashboard() {
       </div>
 
       {/* Balance Card */}
-      <div className="balance-card fade-in-up" style={{ animationDelay: '60ms', background: 'linear-gradient(135deg, #13131A 0%, #1a1a2e 100%)', border: '1px solid #1E2A4A' }}>
+      <div className="balance-card balance-card-premium fade-in-up" style={{ animationDelay: '60ms' }}>
+        <div className="balance-card-mesh" />
+        <div className="balance-card-glow" />
         <div className="balance-label">ОСНОВНОЙ БАЛАНС</div>
         <div className="balance-row">
           <div>

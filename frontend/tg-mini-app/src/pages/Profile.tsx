@@ -138,17 +138,18 @@ function ProfileContent() {
 
   return (
     <div className="page">
-      {/* Hero — always rendered synchronously */}
-      <div className="profile-hero">
-        <Avatar name={name} size="xl" />
-        <div>
-          <div className="profile-name">{name}</div>
-          {username && <div className="profile-username">{username}</div>}
+      {/* Hero — centered with gradient ring */}
+      <div className="profile-hero-centered">
+        <div className="avatar-ring">
+          <Avatar name={name} size="xl" />
         </div>
+        <div className="profile-name">{name}</div>
+        {username && <div className="profile-username">{username}</div>}
+        {!loading && <Badge variant={info.variant}>{info.label}</Badge>}
       </div>
 
       {/* KYC Card */}
-      <div className="kyc-card" style={{ marginBottom: 16 }}>
+      <div className="card-glass" style={{ marginBottom: 16 }}>
         <div className="kyc-icon" style={{
           background: kyc?.status?.toLowerCase() === 'verified' ? 'var(--success-bg)' : 'var(--surface-2)',
           color:      kyc?.status?.toLowerCase() === 'verified' ? 'var(--success)'    : 'var(--text-2)',
@@ -163,18 +164,14 @@ function ProfileContent() {
           <div className="kyc-sub">
             {loading
               ? 'Загрузка...'
-              : (() => {
-                  const lvl = (kyc?.level || '').toLowerCase();
-                  return `Уровень: ${lvl === 'full' ? 'Полный' : lvl === 'basic' ? 'Базовый' : 'Нет'}`;
-                })()}
+              : `Уровень: ${kyc?.level === 2 ? 'Полный' : kyc?.level === 1 ? 'Базовый' : 'Нет'}`}
           </div>
         </div>
-        {!loading && <Badge variant={info.variant}>{info.label}</Badge>}
       </div>
 
       {/* Limits */}
       {kyc?.limits && (
-        <div className="card card-sm" style={{ marginBottom: 16 }}>
+        <div className="card-glass" style={{ marginBottom: 16 }}>
           <div className="card-title">Лимиты</div>
           {kyc.limits.perTransactionLimit && (
             <div className="info-row">
@@ -198,7 +195,7 @@ function ProfileContent() {
       )}
 
       {/* Referral */}
-      <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card-glass" style={{ marginBottom: 16 }}>
         <div className="card-title">Реферальная программа</div>
 
         {loading ? (
@@ -256,7 +253,7 @@ function ProfileContent() {
       </div>
 
       {/* Settings */}
-      <div className="card card-sm" style={{ marginBottom: 16 }}>
+      <div className="card-glass" style={{ marginBottom: 16 }}>
         {settings.map((item, i) => (
           <div key={i} className="settings-item" onClick={item.onClick} style={i === settings.length - 1 ? { borderBottom: 'none' } : {}}>
             <div className="settings-icon" style={{ color: 'var(--text-2)' }}>{item.icon}</div>

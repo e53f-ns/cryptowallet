@@ -8,6 +8,6 @@ import { RedisService } from '../common/redis.service';
 @Module({
   controllers: [WalletController],
   providers: [WalletService, LedgerService, PrismaService, RedisService],
-  exports: [WalletService],
+  exports: [WalletService, LedgerService],
 })
 export class WalletModule {}

@@ -10,8 +10,9 @@ import { SettlementModule } from './settlement/settlement.module';
 import { AdminModule } from './admin/admin.module';
 import { HealthModule } from './health/health.module';
 import { P2cModule } from './p2c/p2c.module';
+import { BlockchainModule } from './blockchain/blockchain.module';
 
 @Module({
-  imports: [VaultModule, AuthModule, WalletModule, PaymentModule, KycModule, WithdrawalModule, ReferralModule, SettlementModule, AdminModule, HealthModule, P2cModule],
+  imports: [VaultModule, AuthModule, WalletModule, PaymentModule, KycModule, WithdrawalModule, ReferralModule, SettlementModule, AdminModule, HealthModule, P2cModule, BlockchainModule],
 })
 export class AppModule {}

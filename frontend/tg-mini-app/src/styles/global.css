@@ -362,55 +362,77 @@ body.keyboard-open .bottom-nav {
 }
 
 /* ========== QUICK ACTIONS ========== */
-.actions-grid {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 24px;
+/* 2x2 action grid */
+.actions-grid-2x2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 20px 0;
 }
-
-.action-btn {
-  flex: 1;
+.action-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  gap: 10px;
+  padding: 20px 12px;
+  background: var(--card-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-card);
-  padding: 14px 6px;
   color: var(--text);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   transition: all var(--transition);
 }
-
-.action-btn:active {
-  transform: scale(0.95);
-  background: var(--surface-2);
+.action-card:active {
+  transform: scale(0.96);
+  background: var(--glass-hover);
 }
-
-.action-btn.action-primary {
-  background: var(--primary-bg);
-  border-color: var(--primary-border);
+.action-card-primary {
+  background: var(--accent-gradient);
+  border-color: transparent;
+  color: #fff;
 }
-
-.action-icon-wrap {
+.action-card-primary:active {
+  opacity: 0.9;
+  transform: scale(0.96);
+}
+.action-card-icon {
   width: 44px;
   height: 44px;
+  border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-btn);
+  background: rgba(255,255,255,0.08);
+  color: #fff;
 }
-
-.action-label {
-  font-size: 11px;
+.action-card-primary .action-card-icon {
+  background: rgba(255,255,255,0.2);
+}
+.action-card-label {
+  font-size: 12px;
   font-weight: 600;
-  color: var(--text-2);
+  letter-spacing: 0.3px;
 }
 
-.action-btn.action-primary .action-label {
-  color: var(--primary);
+/* Balance typography */
+.balance-integer {
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+.balance-decimal {
+  font-size: 24px;
+  font-weight: 600;
+  opacity: 0.6;
+}
+.balance-currency {
+  font-size: 16px;
+  font-weight: 600;
+  opacity: 0.5;
+  margin-left: 4px;
 }
 
 /* ========== SECTION ========== */

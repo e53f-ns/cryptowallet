@@ -90,12 +90,22 @@ export class TronService implements OnModuleInit {
     return block.block_header.raw_data.number;
   }
 
+  private isValidTronAddress(address: string): boolean {
+    return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address);
+  }
+
   async buildUsdtTransfer(
     from: string,
     to: string,
     amount: number,
   ): Promise<any> {
     if (!this.initialized) throw new Error('TronWeb not available');
+    if (!this.isValidTronAddress(to)) {
+      throw new Error('Invalid TRON address format');
+    }
+    if (!this.isValidTronAddress(from)) {
+      throw new Error('Invalid TRON sender address format');
+    }
     const USDT_CONTRACT =
       process.env.TRON_USDT_CONTRACT || 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
     const amountSun = Math.round(amount * 1e6);

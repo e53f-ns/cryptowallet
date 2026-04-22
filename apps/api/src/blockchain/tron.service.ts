@@ -113,6 +113,15 @@ export class TronService implements OnModuleInit {
     return transaction;
   }
 
+  async broadcastTransaction(signedTx: any): Promise<{ txHash: string; success: boolean }> {
+    if (!this.initialized) throw new Error('TronWeb not available');
+    const result = await this.tronWeb.trx.sendRawTransaction(signedTx);
+    return {
+      txHash: result.txid || result.transaction?.txID || '',
+      success: result.result === true,
+    };
+  }
+
   async getTransactionInfo(
     txHash: string,
   ): Promise<{ confirmed: boolean; blockNumber: number } | null> {

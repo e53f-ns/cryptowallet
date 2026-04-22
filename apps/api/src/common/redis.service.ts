@@ -52,6 +52,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     await this.client.lpush(key, value);
   }
 
+  async rpop(key: string): Promise<string | null> {
+    return this.client.rpop(key);
+  }
+
   async incrbyfloat(key: string, value: number): Promise<number> {
     const result = await this.client.incrbyfloat(key, value);
     return parseFloat(result);

@@ -9,6 +9,7 @@ import Withdraw from './pages/Withdraw';
 import Profile from './pages/Profile';
 import Kyc from './pages/Kyc';
 import Referral from './pages/Referral';
+import Transfer from './pages/Transfer';
 import Onboarding from './pages/Onboarding';
 import Layout from './components/Layout';
 import ToastContainer from './components/ToastContainer';
@@ -41,6 +42,7 @@ function AppRoutes() {
           <Route path="/history" element={<History />} />
           <Route path="/pay" element={<Pay />} />
           <Route path="/withdraw" element={<Withdraw />} />
+          <Route path="/transfer" element={<Transfer />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/kyc" element={<Kyc />} />
           <Route path="/referral" element={<Referral />} />

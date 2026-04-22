@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import Avatar from '../components/Avatar';
 import TransactionItem from '../components/TransactionItem';
 
-const EXCHANGE_RATE = 92.5;
+// Rate fetched from API via wallet store
 
 function useAnimatedNumber(target: number, duration = 800) {
   const [value, setValue] = useState(0);
@@ -39,7 +39,7 @@ function getGreeting() {
 }
 
 export default function Dashboard() {
-  const { wallets, totalFiat, transactions, loading, fetchBalance, fetchTransactions } = useWalletStore();
+  const { wallets, totalFiat, transactions, loading, fetchBalance, fetchTransactions, rate, fetchRate } = useWalletStore();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [balanceHidden, setBalanceHidden] = useState(false);
@@ -54,14 +54,16 @@ export default function Dashboard() {
   }, 0);
 
   const animatedUsdt = useAnimatedNumber(totalUsdt);
-  const rubleAmount = animatedUsdt * EXCHANGE_RATE;
+  const rubleAmount = animatedUsdt * rate;
 
   useEffect(() => {
     fetchBalance();
     fetchTransactions(3);
+    fetchRate();
     const interval = setInterval(() => {
       fetchBalance();
       fetchTransactions(3);
+      fetchRate();
     }, 30000);
     return () => clearInterval(interval);
   }, []);
@@ -151,7 +153,7 @@ export default function Dashboard() {
               </div>
             )}
             <div className="balance-fiat">
-              {balanceHidden ? `≈ ••••• ₽ | курс ${EXCHANGE_RATE} ₽` : `≈ ${Math.round(rubleAmount).toLocaleString('ru-RU')} ₽ | курс ${EXCHANGE_RATE} ₽`}
+              {balanceHidden ? `≈ ••••• ₽ | курс ${rate} ₽` : `≈ ${Math.round(rubleAmount).toLocaleString('ru-RU')} ₽ | курс ${rate} ₽`}
             </div>
           </div>
           <button

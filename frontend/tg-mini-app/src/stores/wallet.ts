@@ -35,6 +35,9 @@ interface WalletStore {
   fetchBalance: () => Promise<void>;
   fetchTransactions: (limit?: number) => Promise<void>;
   loadMoreTransactions: () => Promise<void>;
+  rate: number;
+  rateSources: string[];
+  fetchRate: () => Promise<void>;
   getDepositAddress: (network: string) => Promise<{ address: string; qrCode?: string }>;
 }
 
@@ -48,7 +51,16 @@ export const useWalletStore = create<WalletStore>((set, get) => ({
   loadingMore: false,
   hasMore: true,
   txOffset: 0,
+  rate: 92.5,
+  rateSources: [],
   error: null,
+
+  fetchRate: async () => {
+    try {
+      const data = await api.get('/payment/rate');
+      set({ rate: data.rate, rateSources: data.sources || [] });
+    } catch {}
+  },
 
   fetchBalance: async () => {
     set({ loading: true, error: null });

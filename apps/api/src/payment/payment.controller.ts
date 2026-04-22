@@ -14,6 +14,7 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PaymentService } from './payment.service';
+import { RateService } from './rate.service';
 import { Observable, interval, map, takeWhile, switchMap, from } from 'rxjs';
 
 @ApiTags('Payment')
@@ -21,7 +22,22 @@ import { Observable, interval, map, takeWhile, switchMap, from } from 'rxjs';
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class PaymentController {
-  constructor(private readonly paymentService: PaymentService) {}
+  constructor(
+    private readonly paymentService: PaymentService,
+    private readonly rateService: RateService,
+  ) {}
+
+  @Get('rate')
+  @ApiOperation({ summary: 'Get current USDT/RUB exchange rate' })
+  async getRate() {
+    const result = await this.rateService.getLockedRate('TRON_USDT');
+    return {
+      rate: result.rawRate,
+      rateWithSpread: result.rate,
+      spread: result.spread,
+      sources: result.sources.map(s => s.exchange),
+    };
+  }
 
   @Post('preview')
   @ApiOperation({ summary: 'Parse QR, calculate amounts, lock rate (30s)' })

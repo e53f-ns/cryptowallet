@@ -58,6 +58,7 @@ model Wallet {
   network   Network
   address   String   @unique
   metadata  Json?
+  custody   CustodyType @default(CUSTODIAL)
   createdAt DateTime @default(now())
 
   ledgerEntries LedgerEntry[]
@@ -69,6 +70,11 @@ model Wallet {
 enum Network {
   TRON_USDT
   TON
+}
+
+enum CustodyType {
+  CUSTODIAL
+  SELF_CUSTODY
 }
 
 // ==================== LEDGER (Source of Truth for balances) ====================

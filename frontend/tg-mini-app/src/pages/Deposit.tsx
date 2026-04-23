@@ -138,10 +138,9 @@ export default function Deposit() {
             <div className="qr-wrap">
               <div className="qr-box">
                 <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(address)}`}
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=0&data=${encodeURIComponent(address)}`}
                   alt="Deposit QR"
-                  width="200"
-                  height="200"
+                  style={{ width: '100%', height: '100%' }}
                 />
               </div>
               <p className="qr-hint">Отсканируйте для пополнения</p>

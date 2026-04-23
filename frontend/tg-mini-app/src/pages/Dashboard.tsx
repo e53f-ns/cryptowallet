@@ -147,8 +147,7 @@ export default function Dashboard() {
               <div className="balance-amount" style={{ letterSpacing: 4 }}>••••••</div>
             ) : (
               <div className="balance-amount">
-                <span className="balance-integer">{Math.floor(animatedUsdt).toLocaleString('en-US')}</span>
-                <span className="balance-decimal">.{(animatedUsdt % 1).toFixed(2).slice(2)}</span>
+                {animatedUsdt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 <span className="balance-currency"> USDT</span>
               </div>
             )}
@@ -184,17 +183,17 @@ export default function Dashboard() {
       </div>
 
       {/* Quick Actions */}
-      <div className="actions-grid-2x2 fade-in-up">
+      <div className="actions-grid fade-in-up" style={{ animationDelay: '120ms' }}>
         {actions.map((action, i) => (
           <button
             key={i}
-            className={`action-card${action.primary ? ' action-card-primary' : ''}`}
+            className={`action-btn${action.primary ? ' action-primary' : ''}`}
             onClick={() => { haptic(); navigate(action.path); }}
           >
-            <span className="action-card-icon">
+            <span className="action-icon-wrap" style={action.primary ? { background: '#3B6BF8', color: '#fff' } : { background: '#1A1A24', color: '#fff' }}>
               {action.icon}
             </span>
-            <span className="action-card-label">{action.label}</span>
+            <span className="action-label" style={{ color: action.primary ? '#3B6BF8' : '#fff' }}>{action.label}</span>
           </button>
         ))}
       </div>

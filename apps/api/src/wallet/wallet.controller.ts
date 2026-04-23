@@ -1,6 +1,8 @@
 import {
   Controller,
   Get,
+  Post,
+  Body,
   UseGuards,
   Request,
   Param,
@@ -9,6 +11,10 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { WalletService } from './wallet.service';
+import { RegisterAddressDto } from './dto/register-address.dto';
+import { NotifyTxDto } from './dto/notify-tx.dto';
+import { BuildTxDto } from './dto/build-tx.dto';
+import { RelayTxDto } from './dto/relay-tx.dto';
 
 @ApiTags('Wallet')
 @Controller('wallet')
@@ -51,5 +57,29 @@ export class WalletController {
   @ApiOperation({ summary: 'Детали транзакции' })
   async getTransaction(@Request() req: any, @Param('id') id: string) {
     return this.walletService.getTransaction(req.user.id, id);
+  }
+
+  @Post('register-address')
+  @ApiOperation({ summary: 'Register self-custody wallet address' })
+  async registerAddress(@Request() req: any, @Body() dto: RegisterAddressDto) {
+    return this.walletService.registerSelfCustodyAddress(req.user.id, dto.network, dto.address);
+  }
+
+  @Post('notify-tx')
+  @ApiOperation({ summary: 'UX hint: notify about self-custody broadcast' })
+  async notifyTx(@Request() req: any, @Body() dto: NotifyTxDto) {
+    return this.walletService.notifySelfCustodyTx(req.user.id, dto);
+  }
+
+  @Post('build-tx')
+  @ApiOperation({ summary: 'Build unsigned tx for self-custody signing' })
+  async buildTx(@Request() req: any, @Body() dto: BuildTxDto) {
+    return this.walletService.buildUnsignedTx(req.user.id, dto);
+  }
+
+  @Post('relay')
+  @ApiOperation({ summary: 'Relay signed tx from self-custody wallet' })
+  async relayTx(@Request() req: any, @Body() dto: RelayTxDto) {
+    return this.walletService.relaySignedTx(req.user.id, dto);
   }
 }

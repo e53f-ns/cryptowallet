@@ -4,8 +4,10 @@ import { WalletService } from './wallet.service';
 import { LedgerService } from './ledger.service';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
+import { BlockchainModule } from '../blockchain/blockchain.module';
 
 @Module({
+  imports: [BlockchainModule],
   controllers: [WalletController],
   providers: [WalletService, LedgerService, PrismaService, RedisService],
   exports: [WalletService, LedgerService],

@@ -170,7 +170,7 @@ function ProfileContent() {
       </div>
 
       {/* Limits */}
-      {kyc?.limits && (
+      {kyc?.limits && (kyc.limits.perTransactionLimit || kyc.limits.dailyLimit || kyc.limits.monthlyLimit) && (
         <div className="card-glass" style={{ marginBottom: 16 }}>
           <div className="card-title">Лимиты</div>
           {kyc.limits.perTransactionLimit && (
@@ -266,7 +266,7 @@ function ProfileContent() {
         ))}
       </div>
 
-      <Button variant="danger" onClick={handleLogout} style={{ marginBottom: 32 }}>Выйти</Button>
+      <Button variant="danger" onClick={handleLogout} style={{ marginBottom: 80 }}>Выйти</Button>
     </div>
   );
 }

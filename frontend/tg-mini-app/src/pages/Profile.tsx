@@ -175,7 +175,7 @@ function ProfileContent() {
           <div className="kyc-sub">
             {loading
               ? 'Загрузка...'
-              : `Уровень: ${kyc?.level === 2 ? 'Полный' : kyc?.level === 1 ? 'Базовый' : 'Нет'}`}
+              : `Уровень: ${String(kyc?.level) === '2' ? 'Полный' : String(kyc?.level) === '1' ? 'Базовый' : 'Нет'}`}
           </div>
         </div>
         {!loading && <Badge variant={info.variant}>{info.label}</Badge>}

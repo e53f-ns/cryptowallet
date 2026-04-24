@@ -284,6 +284,16 @@ export class WalletService {
       where: { userId, custody: 'SELF_CUSTODY' as any },
     });
     if (!wallet) throw new NotFoundException('Self-custody wallet not found');
+
+    // Verify tx sender matches registered wallet address
+    const ownerAddress = rawData.contract?.[0]?.parameter?.value?.owner_address;
+    if (!ownerAddress) throw new Error('Cannot extract sender from transaction');
+    const senderBase58 = this.tron.hexToBase58(ownerAddress);
+    if (senderBase58 !== wallet.address) {
+      this.logger.warn(`Relay rejected: sender ${senderBase58} != wallet ${wallet.address} for user ${userId}`);
+      throw new Error('Transaction sender does not match registered wallet');
+    }
+
     const result = await this.tron.broadcastTransaction(dto.signedTx);
     if (!result.success) throw new Error('Broadcast failed');
     this.logger.log(`Relayed SC tx ${result.txHash} for user ${userId}`);

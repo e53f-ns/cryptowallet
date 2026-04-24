@@ -132,6 +132,13 @@ export class TronService implements OnModuleInit {
     };
   }
 
+  hexToBase58(hexAddress: string): string {
+    if (!this.initialized) throw new Error('TronWeb not available');
+    // Ensure 41-prefix (TRON hex format)
+    const hex = hexAddress.startsWith('41') ? hexAddress : '41' + hexAddress;
+    return this.tronWeb.address.fromHex(hex);
+  }
+
   async getTransactionInfo(
     txHash: string,
   ): Promise<{ confirmed: boolean; blockNumber: number } | null> {

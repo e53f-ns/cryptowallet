@@ -1,4 +1,4 @@
-import { IsString, IsNumber, Min, IsIn } from 'class-validator';
+import { IsString, IsNumber, Min, IsIn, Matches } from 'class-validator';
 
 export class BuildTxDto {
   @IsString()
@@ -6,6 +6,7 @@ export class BuildTxDto {
   network: string;
 
   @IsString()
+  @Matches(/^T[1-9A-HJ-NP-Za-km-z]{33}$/, { message: 'Invalid TRON address format' })
   to: string;
 
   @IsNumber()

@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { AuthProvider } from './contexts/AuthContext';
 import Dashboard from './pages/Dashboard';
@@ -11,17 +11,36 @@ import Kyc from './pages/Kyc';
 import Referral from './pages/Referral';
 import Transfer from './pages/Transfer';
 import Onboarding from './pages/Onboarding';
+import WalletSetup from './pages/WalletSetup';
+import SecurityInfo from './pages/SecurityInfo';
+import SeedCreate from './pages/SeedCreate';
+import SeedVerify from './pages/SeedVerify';
+import SeedImport from './pages/SeedImport';
+import SeedBackup from './pages/SeedBackup';
 import Layout from './components/Layout';
 import ToastContainer from './components/ToastContainer';
+import { useSelfCustodyStore } from './stores/selfCustody';
+import { useAutoLock } from './hooks/useAutoLock';
 
 function AppRoutes() {
   const [showOnboarding, setShowOnboarding] = useState(
     !localStorage.getItem('rw_onboarding_done')
   );
+  const navigate = useNavigate();
+  const scInit = useSelfCustodyStore((s) => s.init);
 
   useEffect(() => {
-    if (!showOnboarding) return;
+    scInit();
   }, []);
+
+  useEffect(() => {
+    if (!showOnboarding && localStorage.getItem('rw_sc_pending_setup')) {
+      localStorage.removeItem('rw_sc_pending_setup');
+      navigate('/wallet/security-info');
+    }
+  }, [showOnboarding]);
+
+  useAutoLock();
 
   if (showOnboarding) {
     return (
@@ -46,6 +65,12 @@ function AppRoutes() {
           <Route path="/profile" element={<Profile />} />
           <Route path="/kyc" element={<Kyc />} />
           <Route path="/referral" element={<Referral />} />
+          <Route path="/wallet/setup" element={<WalletSetup />} />
+          <Route path="/wallet/security-info" element={<SecurityInfo />} />
+          <Route path="/wallet/seed-create" element={<SeedCreate />} />
+          <Route path="/wallet/seed-verify" element={<SeedVerify />} />
+          <Route path="/wallet/seed-import" element={<SeedImport />} />
+          <Route path="/wallet/seed-backup" element={<SeedBackup />} />
         </Routes>
       </Layout>
       <ToastContainer />

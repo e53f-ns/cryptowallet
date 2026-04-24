@@ -1,7 +1,9 @@
 import { Component, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from '../stores/toast';
+import { useSelfCustodyStore } from '../stores/selfCustody';
 import Avatar from '../components/Avatar';
 import Badge from '../components/Badge';
 import Button from '../components/Button';
@@ -68,6 +70,8 @@ function kycLabel(status?: string) {
 // ── Component ─────────────────────────────────────────────────────────────────
 function ProfileContent() {
   const { user: authUser } = useAuth();
+  const navigate = useNavigate();
+  const { hasSelfCustody } = useSelfCustodyStore();
   const name = authUser
     ? [authUser.firstName, authUser.lastName].filter(Boolean).join(' ') || 'Пользователь'
     : 'Пользователь';
@@ -135,6 +139,14 @@ function ProfileContent() {
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" /></svg>,
     },
   ];
+
+  if (hasSelfCustody) {
+    settings.splice(settings.length - 1, 0, {
+      label: 'Seed-фраза', sub: 'Просмотр и бэкап',
+      onClick: () => navigate('/wallet/seed-backup'),
+      icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" /></svg>,
+    });
+  }
 
   return (
     <div className="page">

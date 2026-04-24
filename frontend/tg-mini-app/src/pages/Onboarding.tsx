@@ -2,7 +2,7 @@ import { useState } from 'react';
 import PinPad from '../components/PinPad';
 import Button from '../components/Button';
 
-type Screen = 'welcome' | 'how' | 'language' | 'pin' | 'kyc';
+type Screen = 'welcome' | 'how' | 'language' | 'pin' | 'wallet-type' | 'kyc';
 
 const HOW_SLIDES = [
   {
@@ -183,9 +183,37 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
           mode="create"
           title="Создайте PIN-код"
           subtitle="4 цифры для защиты операций"
-          onSuccess={() => { haptic(); setScreen('kyc'); }}
+          onSuccess={() => { haptic(); setScreen('wallet-type'); }}
           onCancel={() => { haptic(); setScreen('language'); }}
         />
+      </div>
+    );
+  }
+
+  // ── WALLET TYPE ─────────────────────────────────────────────────────────────
+  if (screen === 'wallet-type') {
+    return (
+      <div className="ob-screen" style={{ padding: '40px 16px' }}>
+        <div style={{ textAlign: 'center', marginBottom: 32 }}>
+          <div style={{ fontSize: 48, marginBottom: 16 }}>🔐</div>
+          <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 8, color: '#fff' }}>Тип кошелька</h2>
+          <p style={{ fontSize: 14, color: 'var(--text-2)' }}>Выберите как хранить ваши ключи</p>
+        </div>
+        <div className="card" style={{ marginBottom: 12, cursor: 'pointer', padding: 20 }}
+          onClick={() => { haptic(); setScreen('kyc'); }}>
+          <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>🏦 Кастодиальный</div>
+          <div style={{ fontSize: 13, color: 'var(--text-2)' }}>Мы храним ключи. Простой вариант.</div>
+        </div>
+        <div className="card" style={{ cursor: 'pointer', padding: 20 }}
+          onClick={() => {
+            haptic();
+            localStorage.setItem('rw_onboarding_done', '1');
+            localStorage.setItem('rw_sc_pending_setup', '1');
+            onComplete();
+          }}>
+          <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>🔑 Свой ключ</div>
+          <div style={{ fontSize: 13, color: 'var(--text-2)' }}>Seed-фраза на устройстве. Как MetaMask.</div>
+        </div>
       </div>
     );
   }

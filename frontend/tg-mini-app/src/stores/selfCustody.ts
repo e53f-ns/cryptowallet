@@ -7,19 +7,22 @@ import {
   mnemonicToAddress,
   generateMnemonic,
   validateMnemonic,
-  signTransaction,
   broadcastTransaction,
   buildUsdtTransfer,
   isLockedOut,
   recordFailure,
   clearLockout,
 } from '../lib/crypto';
+import {
+  workerSetKey,
+  workerClearKey,
+  workerSign,
+} from '../crypto/bridge';
 
 interface SelfCustodyState {
   hasSelfCustody: boolean;
   isUnlocked: boolean;
   address: string | null;
-  privateKey: string | null;
 
   init: () => void;
   generateWallet: () => Promise<string>;
@@ -38,7 +41,6 @@ export const useSelfCustodyStore = create<SelfCustodyState>((set, get) => ({
   hasSelfCustody: false,
   isUnlocked: false,
   address: null,
-  privateKey: null,
 
   init: () => {
     const has = hasSeedStored();
@@ -72,8 +74,10 @@ export const useSelfCustodyStore = create<SelfCustodyState>((set, get) => ({
     try {
       const mnemonic = await decryptSeed(pin);
       const { address, privateKey } = await mnemonicToAddress(mnemonic);
+      // Store key inside Web Worker — never in React state
+      await workerSetKey(privateKey);
       clearLockout();
-      set({ isUnlocked: true, address, privateKey });
+      set({ isUnlocked: true, address });
       return true;
     } catch {
       recordFailure();
@@ -82,13 +86,14 @@ export const useSelfCustodyStore = create<SelfCustodyState>((set, get) => ({
   },
 
   lock: () => {
-    set({ isUnlocked: false, privateKey: null });
+    workerClearKey().catch(() => {});
+    set({ isUnlocked: false });
   },
 
   sign: async (unsignedTx: any) => {
-    const { privateKey } = get();
-    if (!privateKey) throw new Error('Wallet locked');
-    return signTransaction(unsignedTx, privateKey);
+    if (!get().isUnlocked) throw new Error('Wallet locked');
+    // Signing happens inside the Web Worker; privateKey never touches React
+    return workerSign(unsignedTx);
   },
 
   broadcast: async (signedTx: any) => {
@@ -112,7 +117,8 @@ export const useSelfCustodyStore = create<SelfCustodyState>((set, get) => ({
     if (inputAddr !== storedAddr) return false;
     wipeSeed();
     localStorage.removeItem('rw_sc_address');
-    set({ hasSelfCustody: false, isUnlocked: false, address: null, privateKey: null });
+    workerClearKey().catch(() => {});
+    set({ hasSelfCustody: false, isUnlocked: false, address: null });
     return true;
   },
 }));

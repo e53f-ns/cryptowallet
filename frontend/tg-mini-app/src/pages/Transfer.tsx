@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import Button from '../components/Button';
 import PinPad from '../components/PinPad';
 import { toast } from '../stores/toast';
+import { useSelfCustodyStore } from '../stores/selfCustody';
 
 function generateId() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -13,13 +14,17 @@ type Step = 'form' | 'preview' | 'pin' | 'processing' | 'success' | 'error';
 
 export default function Transfer() {
   const navigate = useNavigate();
+  const sc = useSelfCustodyStore();
 
   const [step, setStep] = useState<Step>('form');
+  const [mode, setMode] = useState<'internal' | 'onchain'>(sc.hasSelfCustody ? 'onchain' : 'internal');
   const [username, setUsername] = useState('');
+  const [address, setAddress] = useState('');
   const [amount, setAmount] = useState('');
   const [preview, setPreview] = useState<any>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [txHash, setTxHash] = useState('');
   const idempotencyKey = useRef(generateId());
 
   function haptic(type: string = 'light') {
@@ -27,13 +32,25 @@ export default function Transfer() {
   }
 
   async function handlePreview() {
-    if (!username.trim() || !amount.trim()) {
-      toast.error('Заполните все поля');
-      return;
-    }
     const amountNum = parseFloat(amount);
     if (isNaN(amountNum) || amountNum <= 0) {
       toast.error('Введите корректную сумму');
+      return;
+    }
+
+    if (mode === 'onchain') {
+      if (!address.trim() || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address.trim())) {
+        toast.error('Введите корректный TRON адрес');
+        return;
+      }
+      setPreview({ type: 'onchain', to: address.trim(), amount: amountNum });
+      setStep('preview');
+      haptic();
+      return;
+    }
+
+    if (!username.trim()) {
+      toast.error('Заполните все поля');
       return;
     }
     setLoading(true);
@@ -57,13 +74,32 @@ export default function Transfer() {
     setStep('processing');
     haptic('medium');
     try {
-      await api.post('/transfer/execute', {
-        recipientId: preview.recipientId,
-        amount: parseFloat(amount),
-        network: 'TRON_USDT',
-      }, {
-        headers: { 'Idempotency-Key': idempotencyKey.current },
-      });
+      if (mode === 'onchain' && sc.hasSelfCustody) {
+        // Self-custody on-chain transfer: unlock → build → sign → broadcast
+        const unlocked = await sc.unlock(pin);
+        if (!unlocked) throw new Error('Неверный PIN');
+        const unsignedTx = await sc.buildTransfer(address.trim(), parseFloat(amount));
+        const signedTx = await sc.sign(unsignedTx);
+        const result = await sc.broadcast(signedTx);
+        if (!result.success) throw new Error('Broadcast failed');
+        setTxHash(result.txHash);
+        // Notify server (UX hint, not trusted)
+        api.post('/wallet/notify-tx', {
+          txHash: result.txHash,
+          network: 'TRON_USDT',
+          amount: amount,
+          recipient: address.trim(),
+        }).catch(() => {});
+      } else {
+        // Internal transfer (custodial)
+        await api.post('/transfer/execute', {
+          recipientId: preview.recipientId,
+          amount: parseFloat(amount),
+          network: 'TRON_USDT',
+        }, {
+          headers: { 'Idempotency-Key': idempotencyKey.current },
+        });
+      }
       setStep('success');
       haptic('heavy');
       try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success'); } catch {}
@@ -97,15 +133,47 @@ export default function Transfer() {
             <h1 className="page-title">Перевод</h1>
           </div>
 
+          {sc.hasSelfCustody && (
+            <div style={{ display: 'flex', gap: 4, marginBottom: 16, background: 'var(--surface-2)', borderRadius: 10, padding: 3 }}>
+              <button
+                onClick={() => { haptic(); setMode('onchain'); }}
+                style={{
+                  flex: 1, padding: '8px 0', borderRadius: 8, border: 'none', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                  background: mode === 'onchain' ? 'var(--primary)' : 'transparent',
+                  color: mode === 'onchain' ? '#fff' : 'var(--text-2)',
+                }}
+              >On-chain</button>
+              <button
+                onClick={() => { haptic(); setMode('internal'); }}
+                style={{
+                  flex: 1, padding: '8px 0', borderRadius: 8, border: 'none', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                  background: mode === 'internal' ? 'var(--primary)' : 'transparent',
+                  color: mode === 'internal' ? '#fff' : 'var(--text-2)',
+                }}
+              >Внутренний</button>
+            </div>
+          )}
+
           <div className="field-wrap" style={{ marginBottom: 16 }}>
-            <label className="field-label">Получатель</label>
-            <input
-              className="field-input"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              placeholder="@username в Telegram"
-              autoComplete="off"
-            />
+            <label className="field-label">{mode === 'onchain' ? 'Адрес TRON' : 'Получатель'}</label>
+            {mode === 'onchain' ? (
+              <input
+                className="field-input"
+                value={address}
+                onChange={e => setAddress(e.target.value)}
+                placeholder="T..."
+                autoComplete="off"
+                style={{ fontFamily: 'monospace', fontSize: 13 }}
+              />
+            ) : (
+              <input
+                className="field-input"
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                placeholder="@username в Telegram"
+                autoComplete="off"
+              />
+            )}
           </div>
 
           <div className="field-wrap" style={{ marginBottom: 8 }}>
@@ -132,7 +200,7 @@ export default function Transfer() {
           <div className="sticky-cta">
             <Button
               onClick={handlePreview}
-              disabled={loading || !username.trim() || !amount.trim()}
+              disabled={loading || (mode === 'internal' ? !username.trim() : !address.trim()) || !amount.trim()}
             >
               {loading ? 'Поиск...' : 'Далее'}
             </Button>
@@ -153,8 +221,10 @@ export default function Transfer() {
           </div>
 
           <div className="preview-card" style={{ marginBottom: 12 }}>
-            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 8 }}>
-              Получатель: @{username.replace('@', '')}
+            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 8, wordBreak: 'break-all' }}>
+              {mode === 'onchain'
+                ? `Адрес: ${address.trim()}`
+                : `Получатель: @${username.replace('@', '')}`}
             </div>
             <div className="preview-amount" style={{ marginBottom: 12 }}>
               {parseFloat(amount).toFixed(2)} USDT
@@ -211,7 +281,16 @@ export default function Transfer() {
           <p style={{ fontSize: 28, fontWeight: 800, margin: '4px 0 8px', letterSpacing: -1 }}>
             {parseFloat(amount).toFixed(2)} USDT
           </p>
-          <p className="result-desc">→ @{username.replace('@', '')}</p>
+          <p className="result-desc" style={{ wordBreak: 'break-all' }}>
+            {mode === 'onchain'
+              ? `→ ${address.slice(0, 10)}...${address.slice(-6)}`
+              : `→ @${username.replace('@', '')}`}
+          </p>
+          {txHash && (
+            <p style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 8, fontFamily: 'monospace', wordBreak: 'break-all' }}>
+              TX: {txHash.slice(0, 16)}...
+            </p>
+          )}
           <div className="sticky-cta">
             <Button onClick={() => navigate('/')}>На главную</Button>
           </div>

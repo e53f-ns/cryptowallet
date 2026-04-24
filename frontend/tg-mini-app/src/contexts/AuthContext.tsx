@@ -62,43 +62,48 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     (async () => {
       try {
-        const bypass =
-          import.meta.env.DEV &&
-          import.meta.env.VITE_DEV_BYPASS_TELEGRAM_AUTH === 'true';
+        // Smart auth: use Telegram if inside Telegram, dev-login otherwise
+        const tg = (window as any).Telegram?.WebApp;
+        const hasTelegramContext = !!(tg?.initData && tg.initData.length > 0);
 
         let apiUser: any = null;
         let isNew = false;
 
-        if (bypass) {
-          // Dev mode: skip real auth, use mock user
-          const mockUser: AuthUser = {
-            id: 'dev-user',
-            telegramId: '00000000',
+        if (hasTelegramContext) {
+          // Real Telegram context — use Telegram auth
+          try {
+            const result = await api.authTelegram();
+            apiUser = result.user;
+            isNew = result.isNew;
+          } catch (err: any) {
+            if (api.getToken()) {
+              apiUser = null;
+            } else {
+              throw err;
+            }
+          }
+        } else if (import.meta.env.DEV) {
+          // Dev mode outside Telegram — use dev-login
+          const result = await api.post('/auth/dev-login');
+          if (result.accessToken) {
+            api.setToken(result.accessToken);
+            if (result.refreshToken) localStorage.setItem('rw_refresh_token', result.refreshToken);
+          }
+          const devUser: AuthUser = {
+            id: result.user?.id || 'dev-user',
+            telegramId: result.user?.telegramId || '00000000',
             firstName: 'Dev',
             lastName: 'User',
             username: 'devuser',
-            kycStatus: 'NONE',
-            hasPin: false,
-            referralCode: null,
+            kycStatus: result.user?.kycStatus || 'NONE',
+            hasPin: result.user?.hasPin ?? false,
+            referralCode: result.user?.referralCode ?? null,
             isNew: false,
           };
-          if (!cancelled) { setUser(mockUser); setState('ready'); }
+          if (!cancelled) { setUser(devUser); setState('ready'); }
           return;
-        }
-
-        // Authenticate — use stored token if available, re-auth if needed
-        try {
-          const result = await api.authTelegram();
-          apiUser = result.user;
-          isNew = result.isNew;
-        } catch (err: any) {
-          // If we have a stored token (may still be valid), try to proceed
-          if (api.getToken()) {
-            // Token exists, proceed optimistically
-            apiUser = null;
-          } else {
-            throw err;
-          }
+        } else {
+          throw new Error('Откройте приложение через Telegram');
         }
 
         // Enrich user with Telegram display info (backend doesn't store name)

@@ -115,7 +115,7 @@ export default function Pay() {
   useEffect(() => {
     if (step !== 'processing' || !preview) return;
     const es = new EventSource(
-      `${import.meta.env.VITE_API_URL || 'http://localhost:3000/api'}/payment/${preview.paymentId}/events`
+      `/api/payment/${preview.paymentId}/events`
     );
     es.onmessage = (event) => {
       try {

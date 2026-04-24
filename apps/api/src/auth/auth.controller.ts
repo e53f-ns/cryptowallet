@@ -7,6 +7,7 @@ import {
   Request,
   HttpCode,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
@@ -53,6 +54,16 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async verifyPin(@Request() req: any, @Body() dto: VerifyPinDto) {
     return this.pinService.verifyPin(req.user.id, dto.pin);
+  }
+
+  @Post('dev-login')
+  @ApiOperation({ summary: '[DEV ONLY] Создать/получить тестовый аккаунт без Telegram' })
+  @HttpCode(HttpStatus.OK)
+  async devLogin() {
+    if (process.env.NODE_ENV === 'production') {
+      throw new ForbiddenException('Not available in production');
+    }
+    return this.authService.devLogin();
   }
 
   @Post('refresh')

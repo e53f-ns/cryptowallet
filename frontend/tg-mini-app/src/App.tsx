@@ -1,54 +1,87 @@
-import { Routes, Route } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { Routes, Route, useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { AuthProvider } from './contexts/AuthContext';
 import Dashboard from './pages/Dashboard';
 import Deposit from './pages/Deposit';
 import History from './pages/History';
 import Pay from './pages/Pay';
-import Kyc from './pages/Kyc';
 import Withdraw from './pages/Withdraw';
+import Profile from './pages/Profile';
+import Kyc from './pages/Kyc';
 import Referral from './pages/Referral';
+import Transfer from './pages/Transfer';
+import Onboarding from './pages/Onboarding';
+import WalletSetup from './pages/WalletSetup';
+import SecurityInfo from './pages/SecurityInfo';
+import SeedCreate from './pages/SeedCreate';
+import SeedVerify from './pages/SeedVerify';
+import SeedImport from './pages/SeedImport';
+import SeedBackup from './pages/SeedBackup';
 import Layout from './components/Layout';
-import { api } from './api/client';
+import ToastContainer from './components/ToastContainer';
+import { useSelfCustodyStore } from './stores/selfCustody';
+import { useAutoLock } from './hooks/useAutoLock';
 
-export default function App() {
-  const [authReady, setAuthReady] = useState(false);
-  const [authError, setAuthError] = useState('');
+function AppRoutes() {
+  const [showOnboarding, setShowOnboarding] = useState(
+    !localStorage.getItem('rw_onboarding_done')
+  );
+  const navigate = useNavigate();
+  const scInit = useSelfCustodyStore((s) => s.init);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const bypass = import.meta.env.DEV && import.meta.env.VITE_DEV_BYPASS_TELEGRAM_AUTH === 'true';
-
-        if (!bypass) {
-          await api.authTelegram();
-        }
-      } catch (e: any) {
-        setAuthError(e?.message || 'Auth failed');
-      } finally {
-        setAuthReady(true);
-      }
-    })();
+    scInit();
   }, []);
 
-  if (!authReady) {
-    return <div className="page"><div className="loader">Подключение Telegram...</div></div>;
-  }
+  useEffect(() => {
+    if (!showOnboarding && localStorage.getItem('rw_sc_pending_setup')) {
+      localStorage.removeItem('rw_sc_pending_setup');
+      navigate('/wallet/security-info');
+    }
+  }, [showOnboarding]);
 
-  if (authError) {
-    return <div className="page"><div className="error-text">Ошибка Telegram auth: {authError}</div></div>;
+  useAutoLock();
+
+  if (showOnboarding) {
+    return (
+      <>
+        <Onboarding onComplete={() => setShowOnboarding(false)} />
+        <ToastContainer />
+      </>
+    );
   }
 
   return (
-    <Layout>
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/deposit/:network" element={<Deposit />} />
-        <Route path="/history" element={<History />} />
-        <Route path="/pay" element={<Pay />} />
-        <Route path="/kyc" element={<Kyc />} />
-        <Route path="/withdraw" element={<Withdraw />} />
-        <Route path="/referral" element={<Referral />} />
-      </Routes>
-    </Layout>
+    <>
+      <Layout>
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/deposit" element={<Deposit />} />
+          <Route path="/deposit/:network" element={<Deposit />} />
+          <Route path="/history" element={<History />} />
+          <Route path="/pay" element={<Pay />} />
+          <Route path="/withdraw" element={<Withdraw />} />
+          <Route path="/transfer" element={<Transfer />} />
+          <Route path="/profile" element={<Profile />} />
+          <Route path="/kyc" element={<Kyc />} />
+          <Route path="/referral" element={<Referral />} />
+          <Route path="/wallet/setup" element={<WalletSetup />} />
+          <Route path="/wallet/security-info" element={<SecurityInfo />} />
+          <Route path="/wallet/seed-create" element={<SeedCreate />} />
+          <Route path="/wallet/seed-verify" element={<SeedVerify />} />
+          <Route path="/wallet/seed-import" element={<SeedImport />} />
+          <Route path="/wallet/seed-backup" element={<SeedBackup />} />
+        </Routes>
+      </Layout>
+      <ToastContainer />
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <AppRoutes />
+    </AuthProvider>
   );
 }

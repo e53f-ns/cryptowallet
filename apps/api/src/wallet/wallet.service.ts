@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { LedgerService } from './ledger.service';
 import { VaultService } from '../vault/vault.service';
+import { TronService } from '../blockchain/tron.service';
 
 @Injectable()
 export class WalletService {
@@ -11,6 +12,7 @@ export class WalletService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly vault: VaultService,
+    private readonly tron: TronService,
   ) {}
 
   async getBalance(userId: string) {
@@ -216,6 +218,86 @@ export class WalletService {
       createdAt: tx.createdAt,
       updatedAt: tx.updatedAt,
     };
+  }
+
+  async registerSelfCustodyAddress(userId: string, network: string, address: string) {
+    const networkEnum = network.toUpperCase() as any;
+    const existing = await this.prisma.wallet.findUnique({
+      where: { userId_network: { userId, network: networkEnum } },
+    });
+    if (existing) {
+      throw new Error('Wallet already exists for this network');
+    }
+    const wallet = await this.prisma.wallet.create({
+      data: {
+        userId,
+        network: networkEnum,
+        address,
+        custody: 'SELF_CUSTODY' as any,
+        metadata: { mode: 'self-custody' },
+      },
+    });
+    await this.prisma.depositWatch.upsert({
+      where: { network_address: { network: networkEnum, address } },
+      create: {
+        userId, walletId: wallet.id, address, network: networkEnum,
+        isActive: true, lastBlockNum: BigInt(0), lastCheckedAt: new Date(),
+      },
+      update: {},
+    }).catch(err => {
+      this.logger.warn(`DepositWatch upsert failed: ${err.message}`);
+    });
+    return { network: networkEnum, address, custody: 'SELF_CUSTODY' };
+  }
+
+  async notifySelfCustodyTx(userId: string, dto: { txHash: string; network: string; amount: string; recipient?: string }) {
+    const networkEnum = dto.network.toUpperCase() as any;
+    const existing = await this.prisma.transaction.findUnique({
+      where: { txHash: dto.txHash },
+    });
+    if (existing) return existing;
+    return this.prisma.transaction.create({
+      data: {
+        userId, type: 'WITHDRAWAL' as any, status: 'PENDING' as any,
+        network: networkEnum, amount: parseFloat(dto.amount),
+        txHash: dto.txHash, recipient: dto.recipient,
+        metadata: { source: 'self-custody-notify', trusted: false },
+      },
+    });
+  }
+
+  async buildUnsignedTx(userId: string, dto: { network: string; to: string; amount: number }) {
+    const wallet = await this.prisma.wallet.findUnique({
+      where: { userId_network: { userId, network: dto.network as any } },
+    });
+    if (!wallet) throw new NotFoundException('Wallet not found');
+    if ((wallet as any).custody !== 'SELF_CUSTODY') {
+      throw new Error('build-tx is only for self-custody wallets');
+    }
+    return this.tron.buildUsdtTransfer(wallet.address, dto.to, dto.amount);
+  }
+
+  async relaySignedTx(userId: string, dto: { signedTx: any; paymentId: string }) {
+    const rawData = dto.signedTx.raw_data || dto.signedTx.rawData;
+    if (!rawData) throw new Error('Invalid signed transaction format');
+    const wallet = await this.prisma.wallet.findFirst({
+      where: { userId, custody: 'SELF_CUSTODY' as any },
+    });
+    if (!wallet) throw new NotFoundException('Self-custody wallet not found');
+
+    // Verify tx sender matches registered wallet address
+    const ownerAddress = rawData.contract?.[0]?.parameter?.value?.owner_address;
+    if (!ownerAddress) throw new Error('Cannot extract sender from transaction');
+    const senderBase58 = this.tron.hexToBase58(ownerAddress);
+    if (senderBase58 !== wallet.address) {
+      this.logger.warn(`Relay rejected: sender ${senderBase58} != wallet ${wallet.address} for user ${userId}`);
+      throw new Error('Transaction sender does not match registered wallet');
+    }
+
+    const result = await this.tron.broadcastTransaction(dto.signedTx);
+    if (!result.success) throw new Error('Broadcast failed');
+    this.logger.log(`Relayed SC tx ${result.txHash} for user ${userId}`);
+    return { txHash: result.txHash, success: true };
   }
 
   private formatDepositResponse(wallet: any) {

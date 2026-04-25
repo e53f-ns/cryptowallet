@@ -1,284 +1,361 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
-import { v4 as uuid } from 'uuid';
+import { useWalletStore } from '../stores/wallet';
+import Button from '../components/Button';
+import PinPad from '../components/PinPad';
+import { toast } from '../stores/toast';
 
-type Step = 'method' | 'amount' | 'details' | 'preview' | 'pin' | 'processing' | 'success' | 'error' | 'kyc-required';
+function useKeyboardOpen() {
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
-export default function Withdraw() {
-  const [step, setStep] = useState<Step>('method');
-  const [methods, setMethods] = useState<any>(null);
-  const [selectedMethod, setSelectedMethod] = useState<string>('');
-  const [amount, setAmount] = useState('');
-  const [details, setDetails] = useState('');
-  const [bankName, setBankName] = useState('');
-  const [preview, setPreview] = useState<any>(null);
-  const [pin, setPin] = useState('');
-  const [error, setError] = useState('');
-  const [timer, setTimer] = useState(30);
-  const idempotencyKey = useRef(uuid());
-  const navigate = useNavigate();
+  const onFocus = useCallback(() => {
+    setKeyboardOpen(true);
+    document.body.classList.add('keyboard-open');
+  }, []);
+
+  const onBlur = useCallback(() => {
+    setKeyboardOpen(false);
+    document.body.classList.remove('keyboard-open');
+  }, []);
 
   useEffect(() => {
-    loadMethods();
+    return () => {
+      document.body.classList.remove('keyboard-open');
+    };
+  }, []);
+
+  return { keyboardOpen, onFocus, onBlur };
+}
+
+function generateId() {
+  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+type Step = 'form' | 'preview' | 'pin' | 'processing' | 'success' | 'error';
+
+const NETWORKS = [
+  {
+    id: 'TRON_USDT',
+    name: 'USDT TRC-20',
+    sub: 'Tron Network',
+    icon: '💵',
+    iconBg: 'linear-gradient(135deg, #26A17B, #1A7A5C)',
+    fee: '1 USDT',
+  },
+  {
+    id: 'TON',
+    name: 'TON',
+    sub: 'TON Network',
+    icon: '💎',
+    iconBg: 'linear-gradient(135deg, #0098EA, #0077BB)',
+    fee: '0.01 TON',
+  },
+];
+
+export default function Withdraw() {
+  const navigate = useNavigate();
+  const { wallets, fetchBalance } = useWalletStore();
+  const { keyboardOpen, onFocus, onBlur } = useKeyboardOpen();
+
+  const [step, setStep] = useState<Step>('form');
+  const [selectedNetwork, setSelectedNetwork] = useState('TRON_USDT');
+  const [address, setAddress] = useState('');
+  const [amount, setAmount] = useState('');
+  const [preview, setPreview] = useState<any>(null);
+  const [error, setError] = useState('');
+  const [timer, setTimer] = useState(30);
+  const idempotencyKey = useRef(generateId());
+
+  const currentNet = NETWORKS.find((n) => n.id === selectedNetwork)!;
+  const availableBalance = wallets.find((w) => w.network === selectedNetwork)?.balance || '0';
+  const tokenLabel = selectedNetwork === 'TRON_USDT' ? 'USDT' : 'TON';
+
+  useEffect(() => {
+    fetchBalance();
   }, []);
 
   useEffect(() => {
     if (step === 'preview' && timer > 0) {
-      const t = setTimeout(() => setTimer(timer - 1), 1000);
+      const t = setTimeout(() => setTimer((t) => t - 1), 1000);
       return () => clearTimeout(t);
     }
     if (step === 'preview' && timer === 0) {
-      setError('Курс истёк');
+      toast.warning('Курс истёк. Начните заново.');
+      setError('Курс истёк. Начните заново.');
       setStep('error');
     }
   }, [step, timer]);
 
-  async function loadMethods() {
-    try {
-      const data = await api.get('/withdrawal/methods');
-      setMethods(data);
-      if (!data.available) setStep('kyc-required');
-    } catch (err: any) {
-      setError(err.message);
-    }
-  }
-
   async function handlePreview() {
     const amt = parseFloat(amount);
-    if (!amt || amt < 500) { setError('Минимум 500 ₽'); return; }
+    if (!amt || amt <= 0) { toast.error('Введите сумму'); return; }
+    if (!address.trim()) { toast.error('Введите адрес кошелька'); return; }
+    if (amt > parseFloat(availableBalance)) { toast.error('Недостаточно средств'); return; }
 
+    setError('');
     try {
       const data = await api.post('/withdrawal/preview', {
         amount: amt,
-        network: 'TRON_USDT',
-        method: { type: selectedMethod, details, bankName: bankName || undefined },
+        network: selectedNetwork,
+        method: { type: 'CRYPTO', details: address },
       });
       setPreview(data);
-      setTimer(data.expiresIn);
+      setTimer(data.expiresIn || 60);
       setStep('preview');
     } catch (err: any) {
-      setError(err.message);
+      const msg = err.message || 'Ошибка создания вывода';
+      toast.error(msg);
+      setError(msg);
       setStep('error');
     }
   }
 
-  async function handleConfirm() {
-    if (!preview || pin.length < 4) return;
+  async function handlePinSuccess(pin: string) {
+    if (!preview) return;
     setStep('processing');
     try {
-      await api.post('/withdrawal/confirm', {
-        withdrawalId: preview.withdrawalId,
-        pin,
-      }, { headers: { 'Idempotency-Key': idempotencyKey.current } });
-      // Poll status
+      await api.post('/withdrawal/confirm', { withdrawalId: preview.withdrawalId, pin }, {
+        headers: { 'Idempotency-Key': idempotencyKey.current },
+      });
       for (let i = 0; i < 60; i++) {
-        await new Promise(r => setTimeout(r, 2000));
+        await new Promise((r) => setTimeout(r, 2000));
         try {
           const st = await api.get(`/withdrawal/${preview.withdrawalId}/status`);
-          if (st.status === 'COMPLETED') { setStep('success'); return; }
-          if (['FAILED', 'CANCELLED'].includes(st.status)) { setError('Вывод не удался'); setStep('error'); return; }
+          if (st.status === 'COMPLETED') {
+            setStep('success');
+            try { (window as any).Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success'); } catch {}
+            return;
+          }
+          if (['FAILED', 'CANCELLED'].includes(st.status)) {
+            toast.error('Вывод не удался');
+            setError('Вывод не удался');
+            setStep('error');
+            return;
+          }
         } catch {}
       }
-      setStep('success'); // Assume processing
+      setStep('success');
     } catch (err: any) {
-      setError(err.message);
+      const msg = err.message || 'Ошибка подтверждения';
+      toast.error(msg);
+      setError(msg);
       setStep('error');
     }
   }
 
-  function handlePinDigit(d: string) {
-    if (pin.length >= 4) return;
-    const newPin = pin + d;
-    setPin(newPin);
-    if (newPin.length === 4) setTimeout(handleConfirm, 200);
+  function reset() {
+    setStep('form');
+    setError('');
+    idempotencyKey.current = generateId();
   }
 
-  const fmt = (n: number) => n.toLocaleString('ru-RU');
+  const netTotal = preview
+    ? (parseFloat(preview.cryptoAmount || amount) - parseFloat(preview.fee || '0')).toFixed(4)
+    : '';
 
   return (
-    <div className="page withdraw">
-      {/* KYC Required */}
-      {step === 'kyc-required' && (
-        <div className="kyc-center fade-in-up">
-          <div className="kyc-icon">🔒</div>
-          <h2>Нужна верификация</h2>
-          <p className="kyc-desc">Для вывода средств пройдите KYC-верификацию</p>
-          <button className="pay-btn" onClick={() => navigate('/kyc')}>Пройти KYC 🪪</button>
-          <button className="cancel-btn" onClick={() => navigate('/')}>Назад</button>
-        </div>
-      )}
+    <div
+      className="page"
+      style={{ paddingBottom: keyboardOpen ? 'calc(16px + env(safe-area-inset-bottom, 0px))' : 'calc(100px + env(safe-area-inset-bottom, 0px))' }}
+    >
 
-      {/* Select Method */}
-      {step === 'method' && methods && (
-        <div className="fade-in-up">
-          <h1>Вывод средств</h1>
-          <p className="subtitle">Выберите способ</p>
+      {/* ── FORM ── */}
+      {step === 'form' && (
+        <div>
+          <div className="page-header">
+            <h1 className="page-title">Вывести</h1>
+          </div>
 
-          {methods.methods?.map((m: any) => (
-            <button
-              key={m.type}
-              className={`method-card ${selectedMethod === m.type ? 'active' : ''}`}
-              onClick={() => { setSelectedMethod(m.type); setStep('amount'); }}
-            >
-              <span className="method-icon">{m.icon}</span>
-              <div className="method-info">
-                <div className="method-label">{m.label}</div>
-                <div className="method-meta">Комиссия: {m.fee} · {m.estimatedTime}</div>
-              </div>
-              <span className="method-arrow">→</span>
-            </button>
-          ))}
-
-          {methods.savedMethods?.length > 0 && (
-            <>
-              <h3 style={{ fontSize: 14, margin: '20px 0 10px', color: 'var(--text2)' }}>Сохранённые</h3>
-              {methods.savedMethods.map((m: any) => (
+          {/* Network */}
+          <div style={{ marginBottom: 20 }}>
+            <p className="field-label" style={{ marginBottom: 10 }}>Выберите сеть</p>
+            <div className="network-tabs">
+              {NETWORKS.map((net) => (
                 <button
-                  key={m.id}
-                  className="method-card saved"
-                  onClick={() => {
-                    setSelectedMethod(m.type);
-                    setDetails(m.details);
-                    setBankName(m.bankName || '');
-                    setStep('amount');
-                  }}
+                  key={net.id}
+                  className={`network-card ${selectedNetwork === net.id ? 'active' : ''}`}
+                  onClick={() => setSelectedNetwork(net.id)}
                 >
-                  <span className="method-icon">{m.type === 'SBP' ? '📱' : '💳'}</span>
-                  <div className="method-info">
-                    <div className="method-label">{m.details}</div>
-                    <div className="method-meta">{m.bankName || m.type}</div>
-                  </div>
+                  <span className="network-icon" style={{ background: net.iconBg }}>
+                    {net.icon}
+                  </span>
+                  <span className="network-info">
+                    <span className="network-name">{net.name}</span>
+                    <span className="network-sub">{net.sub}</span>
+                  </span>
                 </button>
               ))}
-            </>
-          )}
-        </div>
-      )}
+            </div>
+          </div>
 
-      {/* Amount */}
-      {step === 'amount' && (
-        <div className="fade-in-up">
-          <h1>Сумма вывода</h1>
-          <div className="amount-input-wrap">
+          {/* Address */}
+          <div className="field-wrap">
+            <label className="field-label">Адрес кошелька</label>
             <input
-              type="number"
-              className="amount-input"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="0"
-              autoFocus
+              className="field-input"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder={selectedNetwork === 'TRON_USDT' ? 'T...' : 'UQ...'}
+              autoComplete="off"
+              spellCheck={false}
+              onFocus={onFocus}
+              onBlur={onBlur}
             />
-            <span className="amount-currency">₽</span>
           </div>
-          <p className="amount-hint">Мин. {fmt(500)} ₽ · Комиссия {methods?.fee}</p>
 
-          <div className="amount-presets">
-            {[1000, 3000, 5000, 10000, 50000].map(v => (
-              <button key={v} className="preset-btn" onClick={() => setAmount(v.toString())}>
-                {fmt(v)}
+          {/* Amount */}
+          <div className="field-wrap">
+            <label className="field-label">Сумма</label>
+            <div className="amount-input-row" style={{ padding: '12px 0 4px' }}>
+              <input
+                type="number"
+                className="amount-input"
+                style={{ width: 160 }}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="0.00"
+                onFocus={onFocus}
+                onBlur={onBlur}
+              />
+              <span className="amount-currency-label">{tokenLabel}</span>
+            </div>
+            <p className="amount-sub">
+              Доступно: {parseFloat(availableBalance).toFixed(4)} {tokenLabel}
+            </p>
+
+            <div className="preset-row">
+              {['10', '50', '100', '500'].map((v) => (
+                <button key={v} className="preset-btn" onClick={() => setAmount(v)}>
+                  {v}
+                </button>
+              ))}
+              <button
+                className="preset-btn"
+                onClick={() => setAmount((parseFloat(availableBalance) * 0.95).toFixed(4))}
+              >
+                95%
               </button>
-            ))}
+            </div>
           </div>
 
-          {selectedMethod === 'SBP' && !details && (
-            <div className="field-wrap">
-              <label>Номер телефона</label>
-              <input
-                value={details}
-                onChange={(e) => setDetails(e.target.value)}
-                placeholder="+7 999 123-45-67"
-                className="field-input"
-              />
+          {/* Fee info */}
+          {amount && parseFloat(amount) > 0 && (
+            <div className="card card-sm" style={{ marginBottom: 16 }}>
+              <div className="info-row">
+                <span className="info-label">Сумма</span>
+                <span className="info-value">{amount} {tokenLabel}</span>
+              </div>
+              <div className="info-row">
+                <span className="info-label">Комиссия сети</span>
+                <span className="info-value">{currentNet.fee}</span>
+              </div>
             </div>
           )}
 
-          {selectedMethod === 'CARD' && !details && (
-            <div className="field-wrap">
-              <label>Номер карты</label>
-              <input
-                value={details}
-                onChange={(e) => setDetails(e.target.value)}
-                placeholder="0000 0000 0000 0000"
-                className="field-input"
-              />
-            </div>
-          )}
-
-          <button className="pay-btn" onClick={handlePreview} disabled={!amount || parseFloat(amount) < 500}>
-            Далее →
-          </button>
-          <button className="cancel-btn" onClick={() => setStep('method')}>← Назад</button>
-          {error && <p className="error-text">{error}</p>}
+          <div className="sticky-cta">
+            <Button
+              onClick={handlePreview}
+              disabled={!amount || !address || parseFloat(amount || '0') <= 0}
+            >
+              Вывести
+            </Button>
+          </div>
         </div>
       )}
 
-      {/* Preview */}
+      {/* ── PREVIEW ── */}
       {step === 'preview' && preview && (
-        <div className="fade-in-up">
-          <h1>Подтверждение</h1>
-          <div className="preview-card">
-            <div className="preview-recipient">{preview.method.type === 'SBP' ? '📱' : '💳'} {preview.method.details}</div>
-            <div className="preview-fiat">{fmt(preview.netAmount)} ₽</div>
-            <div className="preview-divider" />
-            <div className="preview-row"><span>Сумма</span><span>{fmt(preview.fiatAmount)} ₽</span></div>
-            <div className="preview-row"><span>Комиссия ({preview.feePercent})</span><span>−{fmt(preview.fee)} ₽</span></div>
-            <div className="preview-row"><span>К получению</span><span>{fmt(preview.netAmount)} ₽</span></div>
-            <div className="preview-divider" />
-            <div className="preview-row"><span>Списание</span><span>{preview.cryptoAmount} USDT</span></div>
-            <div className="preview-row"><span>Курс</span><span>1 USDT = {preview.rate} ₽</span></div>
-            <div className="preview-row"><span>Срок</span><span>{preview.estimatedTime}</span></div>
+        <div>
+          <div className="page-header">
+            <button className="back-btn" onClick={() => setStep('form')}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M19 12H5M12 5l-7 7 7 7" />
+              </svg>
+            </button>
+            <h1 className="page-title">Подтверждение</h1>
           </div>
-          <div className={`timer ${timer <= 10 ? 'warning' : ''}`}>⏱ Курс: {timer} сек</div>
-          <button className="pay-btn" onClick={() => { setPin(''); setStep('pin'); }}>Подтвердить вывод</button>
-          <button className="cancel-btn" onClick={() => navigate('/')}>Отмена</button>
+
+          <div className="preview-card" style={{ marginBottom: 12 }}>
+            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 8, wordBreak: 'break-all' as const }}>
+              → {address}
+            </div>
+            <div className="preview-amount" style={{ marginBottom: 12 }}>
+              {preview.cryptoAmount || amount} {tokenLabel}
+            </div>
+            <div className="preview-divider" />
+            <div className="info-row">
+              <span className="info-label">Комиссия сети</span>
+              <span className="info-value">{preview.fee || currentNet.fee}</span>
+            </div>
+            <div className="info-row" style={{ borderBottom: 'none' }}>
+              <span style={{ fontWeight: 700 }}>Итого к получению</span>
+              <span style={{ fontWeight: 700, color: 'var(--success)' }}>
+                {netTotal} {tokenLabel}
+              </span>
+            </div>
+          </div>
+
+          <div className={`timer-pill ${timer <= 10 ? 'warning' : ''}`}>
+            ⏱ Курс зафиксирован на {timer} сек
+          </div>
+
+          <div className="sticky-cta">
+            <Button onClick={() => setStep('pin')} style={{ marginBottom: 8 }}>
+              Подтвердить вывод
+            </Button>
+            <Button variant="ghost" onClick={() => navigate('/')}>Отмена</Button>
+          </div>
         </div>
       )}
 
-      {/* PIN */}
-      {step === 'pin' && (
-        <div className="pin-screen fade-in-up">
-          <h2>Введите PIN</h2>
-          <p className="pin-hint">Вывод {fmt(preview?.netAmount || 0)} ₽</p>
-          <div className="pin-dots">
-            {[0,1,2,3].map(i => <div key={i} className={`pin-dot ${pin.length > i ? 'filled' : ''}`} />)}
-          </div>
-          <div className="pin-pad">
-            {['1','2','3','4','5','6','7','8','9','','0','⌫'].map(k => (
-              <button key={k} className="pin-key" onClick={() => k === '⌫' ? setPin(pin.slice(0,-1)) : k && handlePinDigit(k)} disabled={!k}>{k}</button>
-            ))}
-          </div>
-        </div>
+      {/* ── PIN (via reusable PinPad) ── */}
+      {step === 'pin' && preview && (
+        <PinPad
+          mode="verify"
+          title="Введите PIN"
+          subtitle={`Вывод ${preview.cryptoAmount || amount} ${tokenLabel}`}
+          onSuccess={handlePinSuccess}
+          onCancel={() => setStep('preview')}
+        />
       )}
 
-      {/* Processing */}
+      {/* ── PROCESSING ── */}
       {step === 'processing' && (
-        <div className="processing-screen fade-in-up">
-          <div className="spinner">💸</div>
-          <h2>Отправляем...</h2>
-          <p className="status-text">{preview?.estimatedTime}</p>
+        <div className="result-screen">
+          <div className="spinner-icon">💸</div>
+          <h2 className="result-title">Отправляем…</h2>
+          <p className="result-desc">Транзакция обрабатывается в сети {currentNet.name}</p>
         </div>
       )}
 
-      {/* Success */}
+      {/* ── SUCCESS ── */}
       {step === 'success' && (
-        <div className="success-screen fade-in-up">
-          <div className="success-icon">✅</div>
-          <h2>Вывод отправлен!</h2>
-          <div className="success-amount">{fmt(preview?.netAmount || 0)} ₽</div>
-          <p className="success-recipient">{preview?.method?.details}</p>
-          <button className="pay-btn" onClick={() => navigate('/')}>На главную 🏠</button>
+        <div className="result-screen">
+          <div className="result-icon success">✓</div>
+          <h2 className="result-title">Вывод отправлен!</h2>
+          <p style={{ fontSize: 28, fontWeight: 800, margin: '4px 0 8px', letterSpacing: -1 }}>
+            {preview?.cryptoAmount || amount} {tokenLabel}
+          </p>
+          <p className="result-desc" style={{ wordBreak: 'break-all' }}>{address}</p>
+          <div className="sticky-cta">
+            <Button onClick={() => navigate('/')}>На главную</Button>
+          </div>
         </div>
       )}
 
-      {/* Error */}
+      {/* ── ERROR ── */}
       {step === 'error' && (
-        <div className="error-screen fade-in-up">
-          <div className="error-icon">❌</div>
-          <h2>Ошибка</h2>
-          <p className="error-text">{error}</p>
-          <button className="pay-btn" onClick={() => { setStep('method'); setError(''); setPin(''); idempotencyKey.current = uuid(); }}>Попробовать снова</button>
-          <button className="cancel-btn" onClick={() => navigate('/')}>На главную</button>
+        <div className="result-screen">
+          <div className="result-icon error">!</div>
+          <h2 className="result-title">Ошибка</h2>
+          <p className="result-desc" style={{ color: 'var(--error)' }}>{error}</p>
+          <div className="sticky-cta">
+            <Button onClick={reset} style={{ marginBottom: 8 }}>
+              Попробовать снова
+            </Button>
+            <Button variant="ghost" onClick={() => navigate('/')}>На главную</Button>
+          </div>
         </div>
       )}
     </div>

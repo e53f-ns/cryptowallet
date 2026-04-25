@@ -72,6 +72,39 @@ export class AuthService {
     };
   }
 
+  /**
+   * Dev-only login — creates a stable test user and returns JWT tokens.
+   * Guarded at controller level (throws in production).
+   */
+  async devLogin() {
+    const DEV_TG_ID = '00000000';
+
+    let user = await this.prisma.user.findUnique({ where: { telegramId: DEV_TG_ID } });
+
+    if (!user) {
+      user = await this.prisma.user.create({
+        data: { telegramId: DEV_TG_ID },
+      });
+      await this.prisma.userLimit.create({
+        data: { userId: user.id, dailyReset: new Date(), monthlyReset: new Date() },
+      });
+      this.wallet.initializeWallets(user.id).catch(() => {});
+    }
+
+    const tokens = this.generateTokens(user.id);
+    return {
+      ...tokens,
+      user: {
+        id: user.id,
+        telegramId: user.telegramId,
+        kycStatus: user.kycStatus,
+        hasPin: !!user.pinHash,
+        referralCode: user.referralCode,
+      },
+      isNew: false,
+    };
+  }
+
   async refreshToken(refreshToken: string) {
     try {
       const payload = this.jwt.verify(refreshToken, {

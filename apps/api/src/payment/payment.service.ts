@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
   Logger,
 } from '@nestjs/common';
+import { TxStatus, TxType, Network } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 import { QrParserService } from './qr-parser.service';
@@ -83,9 +84,9 @@ export class PaymentService {
       data: {
         id: paymentId,
         userId,
-        type: 'PAYMENT_QR',
-        status: 'RATE_LOCKED',
-        network: payNetwork.toUpperCase() as any,
+        type: TxType.PAYMENT_QR,
+        status: TxStatus.RATE_LOCKED,
+        network: payNetwork.toUpperCase() as Network,
         amount: cryptoAmount,
         fiatAmount,
         fiatCurrency: parsed.currency || 'RUB',
@@ -152,7 +153,7 @@ export class PaymentService {
       const existing = await this.prisma.transaction.findUnique({
         where: { id: paymentId },
       });
-      if (existing && existing.status !== 'RATE_LOCKED') {
+      if (existing && existing.status !== TxStatus.RATE_LOCKED) {
         return {
           paymentId,
           status: existing.status,
@@ -178,7 +179,7 @@ export class PaymentService {
       // 4. Verify rate lock still exists
       const rateLockStr = await this.redis.get(`rate_lock:${paymentId}`);
       if (!rateLockStr) {
-        await this.updatePaymentStatus(paymentId, 'EXPIRED');
+        await this.updatePaymentStatus(paymentId, TxStatus.CANCELLED);
         throw new BadRequestException('Курс истёк. Пересканируйте QR.');
       }
       const rateLock = JSON.parse(rateLockStr);
@@ -222,7 +223,7 @@ export class PaymentService {
       }
 
       // 8. Update payment status
-      await this.updatePaymentStatus(paymentId, 'DEBIT_RESERVED');
+      await this.updatePaymentStatus(paymentId, TxStatus.DEBIT_RESERVED);
 
       // 9. Enqueue settlement job
       await this.redis.set(
@@ -243,8 +244,8 @@ export class PaymentService {
         HOLD_TTL + 300, // keep longer than hold for settlement retries
       );
 
-      // Push to settlement queue
-      await this.redis.lpush('queue:settlement', paymentId);
+      // Push to P2C settlement queue
+      await this.redis.lpush('payment.created', paymentId);
 
       return {
         paymentId,
@@ -296,10 +297,10 @@ export class PaymentService {
     }
   }
 
-  private async updatePaymentStatus(paymentId: string, status: string) {
+  private async updatePaymentStatus(paymentId: string, status: TxStatus) {
     await this.prisma.transaction.update({
       where: { id: paymentId },
-      data: { status: status as any },
+      data: { status },
     });
   }
 }

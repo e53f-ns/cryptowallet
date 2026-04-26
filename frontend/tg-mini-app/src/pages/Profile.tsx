@@ -37,21 +37,25 @@ class ErrorBoundary extends Component<
 
 
 interface KycStatus {
-  level?: string;
+  level?: number;
   status?: string;
   limits?: {
-    dailyLimit?: string;
-    monthlyLimit?: string;
-    perTransactionLimit?: string;
+    perTx?: number;
+    daily?: number;
+    monthly?: number;
+    dailyCount?: number;
+    label?: string;
   };
 }
 
 interface ReferralInfo {
-  code?: string;
-  link?: string;
-  totalEarned?: string;
-  activeReferrals?: number;
-  totalReferrals?: number;
+  referralCode?: string;
+  shareLink?: string;
+  stats?: {
+    total?: number;
+    active?: number;
+    totalBonus?: string;
+  };
   referrals?: Array<{ username: string; status: string; bonus: string; createdAt: string }>;
 }
 
@@ -94,7 +98,7 @@ function ProfileContent() {
   }, []);
 
   async function copyLink() {
-    const link = referral?.link || referral?.code || '';
+    const link = referral?.shareLink || referral?.referralCode || '';
     if (!link) return;
     try { await navigator.clipboard.writeText(link); } catch {
       const el = document.createElement('textarea');
@@ -108,7 +112,7 @@ function ProfileContent() {
   }
 
   function shareRef() {
-    const link = referral?.link || '';
+    const link = referral?.shareLink || '';
     const tg = (window as any).Telegram?.WebApp;
     if (tg?.openTelegramLink && link) {
       const text = encodeURIComponent('Присоединяйся к RightWallet — быстрые платежи в USDT!');
@@ -126,11 +130,13 @@ function ProfileContent() {
 
   const settings = [
     {
-      label: 'Уведомления', sub: 'Настройка оповещений', onClick: undefined as (() => void) | undefined,
+      label: 'Уведомления', sub: 'Настройка оповещений',
+      onClick: () => toast.info('Скоро будет доступно'),
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" /></svg>,
     },
     {
-      label: 'Язык', sub: 'Русский', onClick: undefined as (() => void) | undefined,
+      label: 'Язык', sub: 'Русский',
+      onClick: () => toast.info('Скоро будет доступно'),
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M2 12h20" /><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" /></svg>,
     },
     {
@@ -175,32 +181,32 @@ function ProfileContent() {
           <div className="kyc-sub">
             {loading
               ? 'Загрузка...'
-              : `Уровень: ${String(kyc?.level) === '2' ? 'Полный' : String(kyc?.level) === '1' ? 'Базовый' : 'Нет'}`}
+              : `Уровень: ${kyc?.level === 2 ? 'Полный' : kyc?.level === 1 ? 'Базовый' : 'Нет'}`}
           </div>
         </div>
         {!loading && <Badge variant={info.variant}>{info.label}</Badge>}
       </div>
 
       {/* Limits */}
-      {kyc?.limits && (kyc.limits.perTransactionLimit || kyc.limits.dailyLimit || kyc.limits.monthlyLimit) && (
+      {kyc?.limits && (kyc.limits.perTx || kyc.limits.daily || kyc.limits.monthly) && (
         <div className="card card-sm" style={{ marginBottom: 16 }}>
-          <div className="card-title">Лимиты</div>
-          {kyc.limits.perTransactionLimit && (
+          <div className="card-title">Лимиты {kyc.limits.label ? `(${kyc.limits.label})` : ''}</div>
+          {kyc.limits.perTx != null && (
             <div className="info-row">
               <span className="info-label">На транзакцию</span>
-              <span className="info-value">{Number(kyc.limits.perTransactionLimit).toLocaleString('ru-RU')} ₽</span>
+              <span className="info-value">{kyc.limits.perTx.toLocaleString('ru-RU')} ₽</span>
             </div>
           )}
-          {kyc.limits.dailyLimit && (
+          {kyc.limits.daily != null && (
             <div className="info-row">
               <span className="info-label">Дневной</span>
-              <span className="info-value">{Number(kyc.limits.dailyLimit).toLocaleString('ru-RU')} ₽</span>
+              <span className="info-value">{kyc.limits.daily.toLocaleString('ru-RU')} ₽</span>
             </div>
           )}
-          {kyc.limits.monthlyLimit && (
+          {kyc.limits.monthly != null && (
             <div className="info-row" style={{ borderBottom: 'none' }}>
               <span className="info-label">Месячный</span>
-              <span className="info-value">{Number(kyc.limits.monthlyLimit).toLocaleString('ru-RU')} ₽</span>
+              <span className="info-value">{kyc.limits.monthly.toLocaleString('ru-RU')} ₽</span>
             </div>
           )}
         </div>
@@ -212,30 +218,30 @@ function ProfileContent() {
 
         {loading ? (
           <div className="skeleton" style={{ height: 60, borderRadius: 10, marginBottom: 12 }} />
-        ) : referral?.code ? (
+        ) : referral?.referralCode ? (
           <div className="ref-code-box">
             <div className="ref-code-label">Ваш код</div>
-            <div className="ref-code-value">{referral.code}</div>
+            <div className="ref-code-value">{referral.referralCode}</div>
           </div>
         ) : null}
 
-        {!loading && (referral?.totalEarned !== undefined || referral?.activeReferrals !== undefined) && (
+        {!loading && referral?.stats && (
           <div className="ref-stats">
-            {referral?.totalEarned !== undefined && (
+            {referral.stats.totalBonus !== undefined && (
               <div className="ref-stat">
-                <div className="ref-stat-value" style={{ color: 'var(--success)' }}>{Number(referral.totalEarned).toFixed(2)}</div>
-                <div className="ref-stat-label">USDT заработано</div>
+                <div className="ref-stat-value" style={{ color: 'var(--success)' }}>{Number(referral.stats.totalBonus).toFixed(2)}</div>
+                <div className="ref-stat-label">₽ заработано</div>
               </div>
             )}
-            {referral?.activeReferrals !== undefined && (
+            {referral.stats.active !== undefined && (
               <div className="ref-stat">
-                <div className="ref-stat-value">{referral.activeReferrals}</div>
+                <div className="ref-stat-value">{referral.stats.active}</div>
                 <div className="ref-stat-label">Активных</div>
               </div>
             )}
-            {referral?.totalReferrals !== undefined && (
+            {referral.stats.total !== undefined && (
               <div className="ref-stat">
-                <div className="ref-stat-value">{referral.totalReferrals}</div>
+                <div className="ref-stat-value">{referral.stats.total}</div>
                 <div className="ref-stat-label">Всего</div>
               </div>
             )}

@@ -78,14 +78,20 @@ export class WalletService {
     let address: string;
     let keyName: string | null = null;
 
+    let vaultOk = false;
     if (this.vault.isAvailable()) {
-      // Production: Generate via Vault Transit
-      const vaultNetwork = networkEnum === 'TRON_USDT' ? 'TRON' : 'TON';
-      const generated = await this.vault.generateKey(userId, vaultNetwork as 'TRON' | 'TON');
-      address = generated.address;
-      keyName = generated.keyName;
-      this.logger.log(`Generated Vault-backed ${networkEnum} address for user ${userId}: ${address}`);
-    } else {
+      try {
+        const vaultNetwork = networkEnum === 'TRON_USDT' ? 'TRON' : 'TON';
+        const generated = await this.vault.generateKey(userId, vaultNetwork as 'TRON' | 'TON');
+        address = generated.address;
+        keyName = generated.keyName;
+        vaultOk = true;
+        this.logger.log(`Generated Vault-backed ${networkEnum} address for user ${userId}: ${address}`);
+      } catch (err: any) {
+        this.logger.warn(`Vault key generation failed: ${err.message}. Falling back to dev mode.`);
+      }
+    }
+    if (!vaultOk) {
       if ((process.env.NODE_ENV || 'development') === 'production') {
         throw new Error('Vault unavailable: address generation is forbidden in production');
       }

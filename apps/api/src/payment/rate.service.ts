@@ -44,23 +44,9 @@ export class RateService {
       };
     }
 
-    // Sort and take median
-    const rates = sources.map((s) => s.rate).sort((a, b) => a - b);
-    const median =
-      rates.length % 2 === 0
-        ? (rates[rates.length / 2 - 1] + rates[rates.length / 2]) / 2
-        : rates[Math.floor(rates.length / 2)];
-
-    // Circuit breaker: if spread between min/max > 3%, reject
-    const minRate = rates[0];
-    const maxRate = rates[rates.length - 1];
-    const interExchangeSpread = ((maxRate - minRate) / minRate) * 100;
-
-    if (interExchangeSpread > 3) {
-      throw new Error(
-        `Rate discrepancy too high: ${interExchangeSpread.toFixed(1)}% between exchanges`,
-      );
-    }
+    // Use P2P buy-side rate as primary (what users actually pay in RUB per USDT)
+    const buySource = sources.find(s => s.exchange === 'bybit-p2p');
+    const median = buySource?.rate ?? sources[0].rate;
 
     // Apply our spread
     const rateWithSpread = median * (1 + SPREAD_PERCENT / 100);
@@ -79,7 +65,8 @@ export class RateService {
   }
 
   /**
-   * Fetch rates from multiple exchanges
+   * Fetch P2P rates (real OTC market prices, not spot)
+   * Primary: Bybit P2P, Fallback: Binance spot
    */
   private async fetchRates(
     pair: string,
@@ -87,51 +74,72 @@ export class RateService {
     const [base, quote] = pair.split('_'); // e.g. USDT, RUB
     const results: { exchange: string; rate: number }[] = [];
 
-    // Binance
+    // Bybit P2P (primary — real OTC price)
     try {
-      const symbol = `${base}${quote}`;
-      const res = await fetch(
-        `https://api.binance.com/api/v3/ticker/price?symbol=${symbol}`,
-      );
+      const res = await fetch('https://api2.bybit.com/fiat/otc/item/online', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tokenId: base,
+          currencyId: quote,
+          payment: [],
+          side: '1', // buy side (what users pay)
+          size: '10',
+          page: '1',
+        }),
+      });
       if (res.ok) {
         const data = await res.json();
-        results.push({ exchange: 'binance', rate: parseFloat(data.price) });
-      }
-    } catch {}
-
-    // OKX
-    try {
-      const instId = `${base}-${quote}`;
-      const res = await fetch(
-        `https://www.okx.com/api/v5/market/ticker?instId=${instId}`,
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (data.data?.[0]) {
-          results.push({
-            exchange: 'okx',
-            rate: parseFloat(data.data[0].last),
-          });
+        const items = data.result?.items || [];
+        if (items.length > 0) {
+          // Take median of top 5 offers
+          const prices = items.slice(0, 5).map((i: any) => parseFloat(i.price));
+          prices.sort((a: number, b: number) => a - b);
+          const median = prices[Math.floor(prices.length / 2)];
+          results.push({ exchange: 'bybit-p2p', rate: median });
         }
       }
     } catch {}
 
-    // Bybit
+    // Bybit P2P sell side (for spread calculation)
     try {
-      const symbol = `${base}${quote}`;
-      const res = await fetch(
-        `https://api.bybit.com/v5/market/tickers?category=spot&symbol=${symbol}`,
-      );
+      const res = await fetch('https://api2.bybit.com/fiat/otc/item/online', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tokenId: base,
+          currencyId: quote,
+          payment: [],
+          side: '0', // sell side
+          size: '10',
+          page: '1',
+        }),
+      });
       if (res.ok) {
         const data = await res.json();
-        if (data.result?.list?.[0]) {
-          results.push({
-            exchange: 'bybit',
-            rate: parseFloat(data.result.list[0].lastPrice),
-          });
+        const items = data.result?.items || [];
+        if (items.length > 0) {
+          const prices = items.slice(0, 5).map((i: any) => parseFloat(i.price));
+          prices.sort((a: number, b: number) => a - b);
+          const median = prices[Math.floor(prices.length / 2)];
+          results.push({ exchange: 'bybit-p2p-sell', rate: median });
         }
       }
     } catch {}
+
+    // Binance spot (fallback only)
+    if (results.length === 0) {
+      try {
+        const symbol = `${base}${quote}`;
+        const res = await fetch(
+          `https://api.binance.com/api/v3/ticker/price?symbol=${symbol}`,
+        );
+        if (res.ok) {
+          const data = await res.json();
+          results.push({ exchange: 'binance-spot', rate: parseFloat(data.price) });
+        }
+      } catch {}
+    }
 
     return results;
   }

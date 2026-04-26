@@ -3,6 +3,7 @@ import { PrismaService } from '../common/prisma.service';
 import { LedgerService } from './ledger.service';
 import { VaultService } from '../vault/vault.service';
 import { TronService } from '../blockchain/tron.service';
+import { RateService } from '../payment/rate.service';
 
 @Injectable()
 export class WalletService {
@@ -13,6 +14,7 @@ export class WalletService {
     private readonly ledger: LedgerService,
     private readonly vault: VaultService,
     private readonly tron: TronService,
+    private readonly rates: RateService,
   ) {}
 
   async getBalance(userId: string) {
@@ -20,8 +22,18 @@ export class WalletService {
       where: { userId },
     });
 
-    // TODO: fetch real-time exchange rates
-    const rates: Record<string, number> = { TRON_USDT: 90.0, TON: 400.0 };
+    // Fetch real-time exchange rates
+    const ratePromises = wallets.map(async (w) => {
+      try {
+        const rateResult = await this.rates.getLockedRate(w.network);
+        return { network: w.network, rate: rateResult.rate };
+      } catch {
+        return { network: w.network, rate: w.network === 'TON' ? 400.0 : 90.0 };
+      }
+    });
+    const rateResults = await Promise.all(ratePromises);
+    const rates: Record<string, number> = {};
+    rateResults.forEach((r) => (rates[r.network] = r.rate));
 
     const walletsWithBalance = await Promise.all(
       wallets.map(async (w) => {

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { TronService } from './tron.service';
 import { DepositWatcherService } from './deposit-watcher.service';
@@ -7,7 +7,7 @@ import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 
 @Module({
-  imports: [ScheduleModule.forRoot(), WalletModule],
+  imports: [ScheduleModule.forRoot(), forwardRef(() => WalletModule)],
   providers: [TronService, DepositWatcherService, PrismaService, RedisService],
   exports: [TronService],
 })

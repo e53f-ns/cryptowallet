@@ -15,6 +15,10 @@ function runPreflightOrThrow() {
     errors.push('Vault is required in production (VAULT_ADDR + VAULT_TOKEN)');
   }
 
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    errors.push('JWT_SECRET must be set and at least 32 characters in production');
+  }
+
   const payout = process.env.PAYOUT_PROVIDER || 'stub';
   if (payout === 'stub') {
     errors.push('PAYOUT_PROVIDER=stub is forbidden in production');
@@ -85,15 +89,17 @@ async function bootstrap() {
     credentials: true,
   });
 
-  // Swagger
-  const config = new DocumentBuilder()
-    .setTitle('CryptoWallet API')
-    .setDescription('P2C Crypto Payment Wallet')
-    .setVersion('0.1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  // Swagger (disabled in production)
+  if ((process.env.NODE_ENV || 'development') !== 'production') {
+    const config = new DocumentBuilder()
+      .setTitle('CryptoWallet API')
+      .setDescription('P2C Crypto Payment Wallet')
+      .setVersion('0.1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   const port = process.env.PORT || 3000;
   await app.listen(port, '0.0.0.0');

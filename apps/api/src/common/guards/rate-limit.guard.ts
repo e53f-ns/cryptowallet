@@ -37,11 +37,23 @@ export class RateLimitGuard implements CanActivate {
         throw new HttpException('Too many requests', HttpStatus.TOO_MANY_REQUESTS);
       }
     } catch (err) {
-      // If Redis is down, allow the request (fail-open)
       if (err instanceof HttpException) throw err;
       this.logger.warn(`Rate limit check failed: ${(err as Error).message}`);
+      // Fail-closed for financial operations when Redis is down
+      if (this.isFinancialRoute(path)) {
+        throw new HttpException('Service temporarily unavailable', HttpStatus.SERVICE_UNAVAILABLE);
+      }
+      // Fail-open for non-financial routes
     }
     return true;
+  }
+
+  private isFinancialRoute(path: string): boolean {
+    return (
+      path.includes('/payment/confirm') ||
+      path.includes('/withdrawal/confirm') ||
+      path.includes('/transfer/execute')
+    );
   }
 
   private getLimit(path: string): number {

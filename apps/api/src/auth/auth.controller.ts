@@ -60,8 +60,8 @@ export class AuthController {
   @ApiOperation({ summary: '[DEV ONLY] Создать/получить тестовый аккаунт без Telegram' })
   @HttpCode(HttpStatus.OK)
   async devLogin() {
-    if (process.env.NODE_ENV === 'production') {
-      throw new ForbiddenException('Not available in production');
+    if ((process.env.NODE_ENV || 'development') !== 'development') {
+      throw new ForbiddenException('Not available outside development');
     }
     return this.authService.devLogin();
   }

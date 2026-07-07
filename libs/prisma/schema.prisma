@@ -52,18 +52,25 @@ enum KycStatus {
 // ==================== WALLETS ====================
 
 model Wallet {
-  id        String   @id @default(uuid())
+  id        String        @id @default(uuid())
   userId    String
-  user      User     @relation(fields: [userId], references: [id])
+  user      User          @relation(fields: [userId], references: [id])
   network   Network
-  address   String   @unique
+  address   String        @unique
+  custody   WalletCustody @default(CUSTODIAL)
   metadata  Json?
-  createdAt DateTime @default(now())
+  createdAt DateTime      @default(now())
 
   ledgerEntries LedgerEntry[]
 
   @@unique([userId, network])
   @@index([address])
+  @@index([userId, custody])
+}
+
+enum WalletCustody {
+  CUSTODIAL
+  SELF_CUSTODY
 }
 
 enum Network {
